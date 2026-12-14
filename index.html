@@ -10,6 +10,20 @@
 <body>
 <div id="app"></div>
 <script>
+/* Protocol constants — mirrored from src/constants.js for offline use. */
+const AI_BUSINESS_OS_PROTOCOL =
+  "Offline-first double-entry accounting protocol with connected sales, purchasing, inventory, customer balances, cash/bank accounts, payroll, and deterministic Persian assistant reports";
+const AI_BUSINESS_OS_PROTOCOL_VERSION = "0.1.0";
+const PROTOCOL_UPGRADE_FREQUENCY = 7200; // seconds (every 2 hours)
+document.documentElement.dataset.protocol = AI_BUSINESS_OS_PROTOCOL;
+document.documentElement.dataset.protocolVersion = AI_BUSINESS_OS_PROTOCOL_VERSION;
+window.AI_BUSINESS_OS_CONSTANTS = Object.freeze({
+  protocol: AI_BUSINESS_OS_PROTOCOL,
+  protocolVersion: AI_BUSINESS_OS_PROTOCOL_VERSION,
+  protocolUpgradeFrequency: PROTOCOL_UPGRADE_FREQUENCY,
+});
+</script>
+<script>
 (() => {
   // client/src/core.ts
   var uid = () => Math.random().toString(36).slice(2, 9) + Date.now().toString(36).slice(-4);
