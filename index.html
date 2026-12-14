@@ -1,0 +1,2568 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light">
+<title>AI BUSINESS OS — حسابداری هوشمند</title>
+<style>html,body{margin:0;background:#f2f6fc}#app{min-height:100vh}</style>
+</head>
+<body>
+<div id="app"></div>
+<script>
+(() => {
+  // client/src/core.ts
+  var uid = () => Math.random().toString(36).slice(2, 9) + Date.now().toString(36).slice(-4);
+  var today = () => {
+    const d = new Date;
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  };
+  var addDays = (iso, n) => {
+    const d = new Date(`${iso}T12:00:00`);
+    d.setDate(d.getDate() + n);
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  };
+  var faDate = (iso) => {
+    if (!iso)
+      return "—";
+    try {
+      return new Intl.DateTimeFormat("fa-IR-u-ca-persian", { year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(`${iso}T12:00:00`));
+    } catch {
+      return iso;
+    }
+  };
+  var faLong = (iso) => {
+    try {
+      return new Intl.DateTimeFormat("fa-IR-u-ca-persian", { weekday: "long", day: "numeric", month: "long", year: "numeric" }).format(new Date(`${iso}T12:00:00`));
+    } catch {
+      return iso;
+    }
+  };
+  var num = (v) => {
+    if (typeof v === "number")
+      return isFinite(v) ? v : 0;
+    const s = String(v ?? "").replace(/[۰-۹]/g, (c) => String("۰۱۲۳۴۵۶۷۸۹".indexOf(c))).replace(/[٠-٩]/g, (c) => String("٠١٢٣٤٥٦٧٨٩".indexOf(c))).replace(/[,\s٬]/g, "").replace("٫", ".");
+    const n = parseFloat(s);
+    return isFinite(n) ? n : 0;
+  };
+  var fmt = (n) => (Math.round(n) === 0 ? 0 : Math.round(n)).toLocaleString("fa-IR");
+  function faMonthStart(iso) {
+    const day = (x) => {
+      try {
+        return num(new Intl.DateTimeFormat("fa-IR-u-ca-persian", { day: "numeric" }).format(new Date(`${x}T12:00:00`)));
+      } catch {
+        return 1;
+      }
+    };
+    let x = iso;
+    for (let i = 0;i < 32 && day(x) !== 1; i++)
+      x = addDays(x, -1);
+    return x;
+  }
+  var esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+  var round2 = (n) => Math.round(n * 100) / 100;
+  var CHART = [
+    ["1010", "موجودی نقد و بانک", "دارایی"],
+    ["1020", "حساب‌های دریافتنی", "دارایی"],
+    ["1030", "موجودی کالا", "دارایی"],
+    ["1040", "اسناد دریافتنی", "دارایی"],
+    ["1050", "مالیات بر ارزش افزودهٔ خرید", "دارایی"],
+    ["2010", "حساب‌های پرداختنی", "بدهی"],
+    ["2020", "اسناد پرداختنی", "بدهی"],
+    ["2030", "مالیات و بیمهٔ پرداختنی", "بدهی"],
+    ["2040", "حقوق پرداختنی", "بدهی"],
+    ["2050", "تسهیلات و اقساط", "بدهی"],
+    ["3010", "سرمایه", "سرمایه"],
+    ["3020", "سود انباشته", "سرمایه"],
+    ["4010", "فروش", "درآمد"],
+    ["4030", "سایر درآمدها", "درآمد"],
+    ["5010", "بهای تمام‌شدهٔ کالا", "هزینه"],
+    ["5020", "هزینه‌های عملیاتی", "هزینه"],
+    ["5030", "حقوق و دستمزد", "هزینه"],
+    ["5040", "ضایعات و کسری انبار", "هزینه"],
+    ["5050", "هزینهٔ بهره و کارمزد", "هزینه"]
+  ];
+  var EXPENSE_CATS = [
+    ["502001", "اجاره"],
+    ["502002", "آب، برق، گاز و تلفن"],
+    ["502003", "حمل‌ونقل و سوخت"],
+    ["502004", "تبلیغات و بازاریابی"],
+    ["502005", "تعمیر و نگهداری"],
+    ["502006", "ملزومات و مصرفی"],
+    ["502007", "مالیات و عوارض"],
+    ["502008", "بیمه"],
+    ["502009", "سایر هزینه‌ها"]
+  ];
+  var ACC = {
+    "101001": "صندوق",
+    "101002": "بانک",
+    "101003": "تنخواه",
+    "102001": "مشتریان",
+    "103001": "موجودی انبار",
+    "104001": "چک‌های دریافتی",
+    "105001": "ارزش افزودهٔ خرید",
+    "201001": "تأمین‌کنندگان",
+    "202001": "چک‌های پرداختی",
+    "203001": "مالیات پرداختنی",
+    "203002": "بیمهٔ پرداختنی",
+    "203003": "ارزش افزودهٔ فروش",
+    "204001": "حقوق پرداختنی",
+    "205001": "تسهیلات بانکی",
+    "301001": "سرمایهٔ صاحب کسب‌وکار",
+    "302001": "سود انباشته",
+    "401001": "فروش کالا و خدمات",
+    "401002": "برگشت از فروش",
+    "401003": "تخفیفات فروش",
+    "403001": "سایر درآمدها",
+    "501001": "بهای تمام‌شدهٔ فروش",
+    "503001": "حقوق و مزایای کارکنان",
+    "504001": "ضایعات و کسری",
+    "505001": "بهره و کارمزد",
+    ...Object.fromEntries(EXPENSE_CATS)
+  };
+  var accKind = (code) => CHART.find((c) => code.startsWith(c[0]))?.[2] ?? "—";
+  function emptyData() {
+    return {
+      seq: { journal: 0, invoice: 0, tx: 0 },
+      closedThrough: "",
+      warehouses: [{ id: "w1", name: "انبار اصلی" }],
+      products: [],
+      partners: [],
+      employees: [],
+      accounts: [{ id: "a1", name: "صندوق", kind: "صندوق", number: "" }, { id: "a2", name: "بانک اصلی", kind: "بانک", number: "" }],
+      journals: [],
+      txs: [],
+      checks: [],
+      payrolls: [],
+      loans: [],
+      budgets: [],
+      audit: [],
+      stock: {},
+      docs: []
+    };
+  }
+  function newState() {
+    return {
+      v: 1,
+      active: "c1",
+      settings: { mode: "simple", currency: "تومان", vat: 0, ins: 7, tax: 0, role: "مدیر" },
+      companies: [{ id: "c1", name: "کسب‌وکار من", kind: "شرکت" }],
+      data: { c1: emptyData() }
+    };
+  }
+  var D = (S, id) => S.data[id ?? S.active];
+  var stockOf = (d, pid, wid) => wid ? d.stock[`${pid}|${wid}`] ?? 0 : Object.entries(d.stock).filter(([k]) => k.startsWith(pid + "|")).reduce((a, [, v]) => a + v, 0);
+  var moveStock = (d, pid, wid, delta) => {
+    d.stock[`${pid}|${wid}`] = round2((d.stock[`${pid}|${wid}`] ?? 0) + delta);
+  };
+  function lineSum(d, pred, from = "", to = "") {
+    let dr = 0, cr = 0;
+    for (const j of d.journals) {
+      if (from && j.date < from)
+        continue;
+      if (to && j.date > to)
+        continue;
+      for (const l of j.lines)
+        if (pred(l, j)) {
+          dr += l.debit;
+          cr += l.credit;
+        }
+    }
+    return { dr: round2(dr), cr: round2(cr), bal: round2(dr - cr) };
+  }
+  var codeBal = (d, prefix, from = "", to = "") => lineSum(d, (l) => l.code.startsWith(prefix), from, to).bal;
+  var cashOf = (d, accId) => lineSum(d, (l) => l.code.startsWith("1010") && (!accId || l.refId === accId)).bal;
+  var receivableOf = (d, pid) => lineSum(d, (l) => l.code === "102001" && (!pid || l.refId === pid)).bal;
+  var payableOf = (d, pid) => -lineSum(d, (l) => l.code === "201001" && (!pid || l.refId === pid)).bal;
+  var partnerName = (d, id) => d.partners.find((p) => p.id === id)?.name ?? "—";
+  var productName = (d, id) => d.products.find((p) => p.id === id)?.name ?? "—";
+  var accountName = (d, id) => d.accounts.find((a) => a.id === id)?.name ?? "صندوق";
+  var cashCode = (d, accId) => {
+    const a = d.accounts.find((x) => x.id === accId);
+    return a?.kind === "بانک" ? "101002" : a?.kind === "تنخواه" ? "101003" : "101001";
+  };
+  var L = (code, debit, credit, detail = "", refId = "") => ({ code, name: ACC[code] ?? code, detail, refId, debit: round2(debit), credit: round2(credit) });
+  function audit(d, S, what) {
+    d.audit.unshift({ id: uid(), at: new Date().toISOString(), role: S.settings.role, what });
+    d.audit = d.audit.slice(0, 600);
+  }
+  function canDo(S, type) {
+    const r = S.settings.role;
+    if (r === "مشاهده‌گر")
+      return false;
+    if (r === "فروشنده")
+      return ["فروش", "فروش سریع", "دریافت", "مرجوعی فروش"].includes(type);
+    return true;
+  }
+  function postJournal(S, d, o) {
+    const lines = o.lines.filter((l) => Math.abs(l.debit) > 0.004 || Math.abs(l.credit) > 0.004);
+    const dr = round2(lines.reduce((a, l) => a + l.debit, 0));
+    const cr = round2(lines.reduce((a, l) => a + l.credit, 0));
+    if (!lines.length || Math.abs(dr - cr) > 0.01)
+      throw new Error(`سند متوازن نیست (بدهکار ${fmt(dr)} / بستانکار ${fmt(cr)}) و ثبت نشد.`);
+    if (d.closedThrough && o.date <= d.closedThrough)
+      throw new Error(`دورهٔ مالی تا ${faDate(d.closedThrough)} بسته شده است؛ تاریخ سند باید بعد از آن باشد.`);
+    const j = { id: uid(), no: ++d.seq.journal, date: o.date, desc: o.desc, type: o.type, lines, at: new Date().toISOString(), by: S.settings.role, reversalOf: o.reversalOf ?? null };
+    d.journals.push(j);
+    return j;
+  }
+  function record(S, d, o) {
+    if (!canDo(S, o.type))
+      throw new Error(`نقش «${S.settings.role}» اجازهٔ ثبت «${o.type}» را ندارد. نقش را در تنظیمات عوض کنید.`);
+    const j = postJournal(S, d, o);
+    const tx = { id: uid(), no: ++d.seq.tx, type: o.type, date: o.date, desc: o.desc, amount: round2(o.amount ?? 0), journalNo: j.no, partnerId: o.partnerId ?? "", accountId: o.accountId ?? "", items: o.items ?? [], stockEffects: o.stockEffects ?? [], due: o.due ?? "", category: o.category ?? "", invoiceNo: o.invoiceNo ?? null, reversed: false, meta: o.meta ?? {} };
+    d.txs.push(tx);
+    audit(d, S, `${o.type}: ${o.desc} — سند ${j.no}`);
+    return tx;
+  }
+  var Ops = {
+    capital(S, o) {
+      const d = D(S);
+      if (!(o.amount > 0))
+        throw new Error("مبلغ را وارد کنید.");
+      return record(S, d, {
+        ...o,
+        type: "سرمایه و موجودی اولیه",
+        desc: o.desc || "آوردهٔ صاحب کسب‌وکار",
+        lines: [L(cashCode(d, o.accountId), o.amount, 0, accountName(d, o.accountId), o.accountId), L("301001", 0, o.amount)]
+      });
+    },
+    sale(S, o) {
+      const d = D(S);
+      const items = o.items.filter((i) => i.pid && i.qty > 0);
+      if (!items.length)
+        throw new Error("حداقل یک کالا به فاکتور اضافه کنید.");
+      for (const i of items) {
+        const have = stockOf(d, i.pid, o.warehouseId);
+        if (have < i.qty)
+          throw new Error(`موجودی «${productName(d, i.pid)}» کافی نیست: ${fmt(have)} در انبار هست و ${fmt(i.qty)} خواسته‌اید.`);
+      }
+      const sub = round2(items.reduce((a, i) => a + i.qty * i.price, 0));
+      const discount = Math.min(o.discount || 0, sub);
+      const vat = round2((sub - discount) * (o.vatRate || 0) / 100);
+      const total = round2(sub - discount + vat);
+      const cogs = round2(items.reduce((a, i) => {
+        const p = d.products.find((x) => x.id === i.pid);
+        return a + i.qty * (p?.avg || p?.buy || 0);
+      }, 0));
+      if (o.pay === "اعتباری") {
+        if (!o.partnerId)
+          throw new Error("برای فروش اعتباری مشتری را انتخاب کنید.");
+        const p = d.partners.find((x) => x.id === o.partnerId);
+        if (p?.limit > 0 && receivableOf(d, o.partnerId) + total > p.limit)
+          throw new Error(`سقف اعتبار «${p.name}» رد می‌شود: بدهی فعلی ${fmt(receivableOf(d, o.partnerId))} + این فاکتور ${fmt(total)}، سقف ${fmt(p.limit)}.`);
+      }
+      const invoiceNo = ++d.seq.invoice;
+      const lines = [
+        o.pay === "اعتباری" ? L("102001", total, 0, partnerName(d, o.partnerId), o.partnerId) : L(cashCode(d, o.accountId), total, 0, accountName(d, o.accountId), o.accountId),
+        L("401003", discount, 0),
+        L("401001", 0, sub, o.partnerId ? partnerName(d, o.partnerId) : "مشتری نقدی", o.partnerId || ""),
+        L("203003", 0, vat),
+        L("501001", cogs, 0),
+        L("103001", 0, cogs)
+      ];
+      const tx = record(S, d, {
+        ...o,
+        type: "فروش",
+        amount: total,
+        invoiceNo,
+        desc: o.desc || `فاکتور فروش ${fmt(invoiceNo)}${o.partnerId ? " — " + partnerName(d, o.partnerId) : ""} (${o.pay})`,
+        items: items.map((i) => ({ ...i, cost: d.products.find((x) => x.id === i.pid)?.avg || 0 })),
+        stockEffects: items.map((i) => ({ pid: i.pid, wid: o.warehouseId, delta: -i.qty })),
+        meta: { sub, discount, vat, cogs, pay: o.pay, warehouseId: o.warehouseId },
+        lines
+      });
+      items.forEach((i) => moveStock(d, i.pid, o.warehouseId, -i.qty));
+      return tx;
+    },
+    quickSale(S, o) {
+      const d = D(S);
+      if (!(o.amount > 0))
+        throw new Error("مبلغ فروش را وارد کنید.");
+      return record(S, d, {
+        ...o,
+        type: "فروش سریع",
+        desc: o.desc || "فروش نقدی بدون کالا",
+        lines: [L(cashCode(d, o.accountId), o.amount, 0, accountName(d, o.accountId), o.accountId), L("401001", 0, o.amount)]
+      });
+    },
+    purchase(S, o) {
+      const d = D(S);
+      const items = o.items.filter((i) => i.pid && i.qty > 0);
+      if (!items.length)
+        throw new Error("حداقل یک کالا اضافه کنید.");
+      const sub = round2(items.reduce((a, i) => a + i.qty * i.price, 0));
+      const discount = Math.min(o.discount || 0, sub);
+      const vat = round2((sub - discount) * (o.vatRate || 0) / 100);
+      const total = round2(sub - discount + vat);
+      if (o.pay === "اعتباری" && !o.partnerId)
+        throw new Error("برای خرید اعتباری تأمین‌کننده را انتخاب کنید.");
+      const invoiceNo = ++d.seq.invoice;
+      const tx = record(S, d, {
+        ...o,
+        type: "خرید",
+        amount: total,
+        invoiceNo,
+        desc: o.desc || `فاکتور خرید ${fmt(invoiceNo)}${o.partnerId ? " — " + partnerName(d, o.partnerId) : ""} (${o.pay})`,
+        items,
+        stockEffects: items.map((i) => ({ pid: i.pid, wid: o.warehouseId, delta: i.qty })),
+        meta: { sub, discount, vat, pay: o.pay, warehouseId: o.warehouseId },
+        lines: [
+          L("103001", sub - discount, 0),
+          L("105001", vat, 0),
+          o.pay === "اعتباری" ? L("201001", 0, total, partnerName(d, o.partnerId), o.partnerId) : L(cashCode(d, o.accountId), 0, total, accountName(d, o.accountId), o.accountId)
+        ]
+      });
+      for (const i of items) {
+        const p = d.products.find((x) => x.id === i.pid);
+        const before = stockOf(d, i.pid);
+        if (p) {
+          p.avg = before + i.qty > 0 ? round2((before * (p.avg || p.buy || 0) + i.qty * i.price) / (before + i.qty)) : i.price;
+          p.buy = i.price;
+          if (o.expiry)
+            p.expiry = o.expiry;
+        }
+        moveStock(d, i.pid, o.warehouseId, i.qty);
+      }
+      return tx;
+    },
+    returnSale(S, o) {
+      const d = D(S);
+      const items = o.items.filter((i) => i.pid && i.qty > 0);
+      if (!items.length)
+        throw new Error("کالای مرجوعی را انتخاب کنید.");
+      const sub = round2(items.reduce((a, i) => a + i.qty * i.price, 0));
+      const vat = round2(sub * (o.vatRate || 0) / 100);
+      const total = round2(sub + vat);
+      const cogs = round2(items.reduce((a, i) => {
+        const p = d.products.find((x) => x.id === i.pid);
+        return a + i.qty * (p?.avg || p?.buy || 0);
+      }, 0));
+      const tx = record(S, d, {
+        ...o,
+        type: "مرجوعی فروش",
+        amount: total,
+        items,
+        desc: o.desc || `مرجوعی فروش${o.partnerId ? " — " + partnerName(d, o.partnerId) : ""}`,
+        stockEffects: items.map((i) => ({ pid: i.pid, wid: o.warehouseId, delta: i.qty })),
+        lines: [
+          L("401002", sub, 0),
+          L("203003", vat, 0),
+          o.partnerId && o.pay === "اعتباری" ? L("102001", 0, total, partnerName(d, o.partnerId), o.partnerId) : L(cashCode(d, o.accountId), 0, total, accountName(d, o.accountId), o.accountId),
+          L("103001", cogs, 0),
+          L("501001", 0, cogs)
+        ]
+      });
+      items.forEach((i) => moveStock(d, i.pid, o.warehouseId, i.qty));
+      return tx;
+    },
+    returnPurchase(S, o) {
+      const d = D(S);
+      const items = o.items.filter((i) => i.pid && i.qty > 0);
+      if (!items.length)
+        throw new Error("کالا را انتخاب کنید.");
+      for (const i of items)
+        if (stockOf(d, i.pid, o.warehouseId) < i.qty)
+          throw new Error(`موجودی «${productName(d, i.pid)}» برای مرجوعی کافی نیست.`);
+      const sub = round2(items.reduce((a, i) => a + i.qty * i.price, 0));
+      const vat = round2(sub * (o.vatRate || 0) / 100);
+      const total = round2(sub + vat);
+      const tx = record(S, d, {
+        ...o,
+        type: "مرجوعی خرید",
+        amount: total,
+        items,
+        desc: o.desc || `مرجوعی به تأمین‌کننده${o.partnerId ? " — " + partnerName(d, o.partnerId) : ""}`,
+        stockEffects: items.map((i) => ({ pid: i.pid, wid: o.warehouseId, delta: -i.qty })),
+        lines: [
+          o.partnerId && o.pay === "اعتباری" ? L("201001", total, 0, partnerName(d, o.partnerId), o.partnerId) : L(cashCode(d, o.accountId), total, 0, accountName(d, o.accountId), o.accountId),
+          L("103001", 0, sub),
+          L("105001", 0, vat)
+        ]
+      });
+      items.forEach((i) => moveStock(d, i.pid, o.warehouseId, -i.qty));
+      return tx;
+    },
+    expense(S, o) {
+      const d = D(S);
+      if (!(o.amount > 0))
+        throw new Error("مبلغ هزینه را وارد کنید.");
+      const code = EXPENSE_CATS.find((c) => c[1] === o.category)?.[0] ?? "502009";
+      return record(S, d, {
+        ...o,
+        type: "هزینه",
+        desc: o.desc || o.category,
+        lines: [L(code, o.amount, 0, o.desc || ""), L(cashCode(d, o.accountId), 0, o.amount, accountName(d, o.accountId), o.accountId)]
+      });
+    },
+    income(S, o) {
+      const d = D(S);
+      if (!(o.amount > 0))
+        throw new Error("مبلغ درآمد را وارد کنید.");
+      return record(S, d, {
+        ...o,
+        type: "سایر درآمد",
+        desc: o.desc || "سایر درآمدها",
+        lines: [L(cashCode(d, o.accountId), o.amount, 0, accountName(d, o.accountId), o.accountId), L("403001", 0, o.amount, o.desc || "")]
+      });
+    },
+    receipt(S, o) {
+      const d = D(S);
+      if (!o.partnerId || !(o.amount > 0))
+        throw new Error("مشتری و مبلغ را مشخص کنید.");
+      return record(S, d, {
+        ...o,
+        type: "دریافت",
+        desc: o.desc || `دریافت از ${partnerName(d, o.partnerId)}`,
+        lines: [L(cashCode(d, o.accountId), o.amount, 0, accountName(d, o.accountId), o.accountId), L("102001", 0, o.amount, partnerName(d, o.partnerId), o.partnerId)]
+      });
+    },
+    payment(S, o) {
+      const d = D(S);
+      if (!o.partnerId || !(o.amount > 0))
+        throw new Error("تأمین‌کننده و مبلغ را مشخص کنید.");
+      return record(S, d, {
+        ...o,
+        type: "پرداخت",
+        desc: o.desc || `پرداخت به ${partnerName(d, o.partnerId)}`,
+        lines: [L("201001", o.amount, 0, partnerName(d, o.partnerId), o.partnerId), L(cashCode(d, o.accountId), 0, o.amount, accountName(d, o.accountId), o.accountId)]
+      });
+    },
+    transfer(S, o) {
+      const d = D(S);
+      if (!(o.amount > 0) || o.accountId === o.toId)
+        throw new Error("مبلغ و دو حساب متفاوت را انتخاب کنید.");
+      return record(S, d, {
+        ...o,
+        type: "انتقال بین حساب‌ها",
+        desc: `انتقال از ${accountName(d, o.accountId)} به ${accountName(d, o.toId)}`,
+        lines: [L(cashCode(d, o.toId), o.amount, 0, accountName(d, o.toId), o.toId), L(cashCode(d, o.accountId), 0, o.amount, accountName(d, o.accountId), o.accountId)]
+      });
+    },
+    waste(S, o) {
+      const d = D(S);
+      const p = d.products.find((x) => x.id === o.pid);
+      if (!p || !(o.qty > 0))
+        throw new Error("کالا و تعداد را مشخص کنید.");
+      if (stockOf(d, o.pid, o.warehouseId) < o.qty)
+        throw new Error("موجودی انبار کمتر از تعداد ضایعات است.");
+      const val = round2(o.qty * (p.avg || p.buy || 0));
+      if (!(val > 0))
+        throw new Error("بهای این کالا صفر است؛ اول قیمت خرید را در پروندهٔ کالا ثبت کنید.");
+      const tx = record(S, d, {
+        ...o,
+        type: "ضایعات",
+        amount: val,
+        desc: o.desc || `ضایعات ${p.name} (${fmt(o.qty)} ${p.unit || ""})`,
+        stockEffects: [{ pid: o.pid, wid: o.warehouseId, delta: -o.qty }],
+        lines: [L("504001", val, 0, p.name, o.pid), L("103001", 0, val, p.name, o.pid)]
+      });
+      moveStock(d, o.pid, o.warehouseId, -o.qty);
+      return tx;
+    },
+    stockCount(S, o) {
+      const d = D(S);
+      const p = d.products.find((x) => x.id === o.pid);
+      if (!p)
+        throw new Error("کالا را انتخاب کنید.");
+      const book = stockOf(d, o.pid, o.warehouseId);
+      const diff = round2(o.counted - book);
+      if (!diff)
+        throw new Error("موجودی شمارش‌شده با دفتر یکی است؛ مغایرتی نیست.");
+      const val = round2(Math.abs(diff) * (p.avg || p.buy || 0));
+      if (!(val > 0))
+        throw new Error("بهای کالا صفر است؛ اول قیمت خرید را ثبت کنید.");
+      const tx = record(S, d, {
+        ...o,
+        type: "اصلاح موجودی انبار",
+        amount: val,
+        desc: `انبارگردانی ${p.name}: دفتر ${fmt(book)}، شمارش ${fmt(o.counted)} (${diff > 0 ? "اضافات" : "کسری"})`,
+        stockEffects: [{ pid: o.pid, wid: o.warehouseId, delta: diff }],
+        lines: diff > 0 ? [L("103001", val, 0, p.name, o.pid), L("403001", 0, val, "اضافات انبار")] : [L("504001", val, 0, p.name, o.pid), L("103001", 0, val, p.name, o.pid)]
+      });
+      moveStock(d, o.pid, o.warehouseId, diff);
+      return tx;
+    },
+    cashCount(S, o) {
+      const d = D(S);
+      const book = cashOf(d, o.accountId);
+      const diff = round2(o.counted - book);
+      if (!diff)
+        throw new Error("موجودی شمارش‌شده با دفتر یکی است؛ مغایرتی نیست.");
+      const val = Math.abs(diff);
+      return record(S, d, {
+        ...o,
+        type: "اصلاح مغایرت صندوق",
+        amount: val,
+        desc: `مغایرت ${accountName(d, o.accountId)}: دفتر ${fmt(book)}، شمارش ${fmt(o.counted)}`,
+        lines: diff > 0 ? [L(cashCode(d, o.accountId), val, 0, accountName(d, o.accountId), o.accountId), L("403001", 0, val, "اضافی صندوق")] : [L("502009", val, 0, "کسری صندوق"), L(cashCode(d, o.accountId), 0, val, accountName(d, o.accountId), o.accountId)]
+      });
+    },
+    checkIn(S, o) {
+      const d = D(S);
+      if (!o.partnerId || !(o.amount > 0))
+        throw new Error("مشتری و مبلغ چک را مشخص کنید.");
+      const c = { id: uid(), kind: "دریافتی", no: o.no || "", partnerId: o.partnerId, amount: o.amount, date: o.date, due: o.due || o.date, status: "در جریان", accountId: "" };
+      const tx = record(S, d, {
+        ...o,
+        type: "چک دریافتی",
+        due: c.due,
+        desc: `چک دریافتی ${c.no} از ${partnerName(d, o.partnerId)} — سررسید ${faDate(c.due)}`,
+        lines: [L("104001", o.amount, 0, partnerName(d, o.partnerId), o.partnerId), L("102001", 0, o.amount, partnerName(d, o.partnerId), o.partnerId)]
+      });
+      d.checks.push(c);
+      return tx;
+    },
+    checkOut(S, o) {
+      const d = D(S);
+      if (!o.partnerId || !(o.amount > 0))
+        throw new Error("تأمین‌کننده و مبلغ چک را مشخص کنید.");
+      const c = { id: uid(), kind: "پرداختی", no: o.no || "", partnerId: o.partnerId, amount: o.amount, date: o.date, due: o.due || o.date, status: "در جریان", accountId: o.accountId };
+      const tx = record(S, d, {
+        ...o,
+        type: "چک پرداختی",
+        due: c.due,
+        desc: `چک پرداختی ${c.no} به ${partnerName(d, o.partnerId)} — سررسید ${faDate(c.due)}`,
+        lines: [L("201001", o.amount, 0, partnerName(d, o.partnerId), o.partnerId), L("202001", 0, o.amount, partnerName(d, o.partnerId), o.partnerId)]
+      });
+      d.checks.push(c);
+      return tx;
+    },
+    settleCheck(S, o) {
+      const d = D(S);
+      const c = d.checks.find((x) => x.id === o.checkId);
+      if (!c || c.status !== "در جریان")
+        throw new Error("این چک در جریان نیست.");
+      const accId = o.accountId || c.accountId || "a2";
+      let lines, type;
+      if (o.action === "وصول" && c.kind === "دریافتی") {
+        type = "وصول چک";
+        lines = [L(cashCode(d, accId), c.amount, 0, accountName(d, accId), accId), L("104001", 0, c.amount, partnerName(d, c.partnerId), c.partnerId)];
+        c.status = "وصول‌شده";
+      } else if (o.action === "وصول") {
+        type = "پاس شدن چک";
+        lines = [L("202001", c.amount, 0, partnerName(d, c.partnerId), c.partnerId), L(cashCode(d, accId), 0, c.amount, accountName(d, accId), accId)];
+        c.status = "وصول‌شده";
+      } else if (c.kind === "دریافتی") {
+        type = "برگشت چک";
+        lines = [L("102001", c.amount, 0, partnerName(d, c.partnerId), c.partnerId), L("104001", 0, c.amount, partnerName(d, c.partnerId), c.partnerId)];
+        c.status = "برگشتی";
+      } else {
+        type = "برگشت چک";
+        lines = [L("202001", c.amount, 0, partnerName(d, c.partnerId), c.partnerId), L("201001", 0, c.amount, partnerName(d, c.partnerId), c.partnerId)];
+        c.status = "برگشتی";
+      }
+      return record(S, d, { date: o.date, type, amount: c.amount, partnerId: c.partnerId, accountId: accId, desc: `${type} ${c.no} — ${partnerName(d, c.partnerId)}`, lines });
+    },
+    payroll(S, o) {
+      const d = D(S);
+      const e = d.employees.find((x) => x.id === o.empId);
+      if (!e)
+        throw new Error("کارمند را انتخاب کنید.");
+      const gross = round2((o.base || 0) + (o.overtime || 0) + (o.bonus || 0) + (o.commission || 0));
+      const ins = round2(gross * (S.settings.ins || 0) / 100);
+      const tax = round2(Math.max(0, gross - ins) * (S.settings.tax || 0) / 100);
+      const other = round2((o.advance || 0) + (o.deductions || 0) + (o.absence || 0) + (o.loanCut || 0));
+      const net = round2(gross - ins - tax - other);
+      if (!(gross > 0) || net < 0)
+        throw new Error("مبالغ فیش را بررسی کنید؛ خالص پرداختی نمی‌تواند منفی باشد.");
+      const tx = record(S, d, {
+        ...o,
+        type: "حقوق و دستمزد",
+        amount: net,
+        desc: `فیش حقوقی ${e.name} — ${o.period || faDate(o.date)}`,
+        lines: [
+          L("503001", gross, 0, e.name, e.id),
+          L("203002", 0, ins, e.name, e.id),
+          L("203001", 0, tax, e.name, e.id),
+          L("403001", 0, other, "مساعده، کسورات و غیبت"),
+          L("204001", 0, net, e.name, e.id)
+        ]
+      });
+      const p = { id: uid(), empId: e.id, period: o.period || "", date: o.date, base: o.base || 0, overtime: o.overtime || 0, bonus: o.bonus || 0, commission: o.commission || 0, advance: o.advance || 0, deductions: o.deductions || 0, absence: o.absence || 0, loanCut: o.loanCut || 0, gross, ins, tax, net, paid: false, journalNo: tx.journalNo };
+      d.payrolls.push(p);
+      return p;
+    },
+    payPayroll(S, o) {
+      const d = D(S);
+      const p = d.payrolls.find((x) => x.id === o.payrollId);
+      if (!p || p.paid)
+        throw new Error("این فیش قابل پرداخت نیست.");
+      const e = d.employees.find((x) => x.id === p.empId);
+      const tx = record(S, d, {
+        date: o.date,
+        type: "پرداخت حقوق",
+        amount: p.net,
+        accountId: o.accountId,
+        desc: `پرداخت حقوق ${e?.name ?? ""} — ${p.period}`,
+        lines: [L("204001", p.net, 0, e?.name ?? "", p.empId), L(cashCode(d, o.accountId), 0, p.net, accountName(d, o.accountId), o.accountId)]
+      });
+      p.paid = true;
+      return tx;
+    },
+    loan(S, o) {
+      const d = D(S);
+      if (!(o.amount > 0) || !(o.count > 0))
+        throw new Error("مبلغ و تعداد اقساط را وارد کنید.");
+      const tx = record(S, d, {
+        ...o,
+        type: "دریافت تسهیلات",
+        desc: o.name || "تسهیلات بانکی",
+        lines: [L(cashCode(d, o.accountId), o.amount, 0, accountName(d, o.accountId), o.accountId), L("205001", 0, o.amount, o.name || "")]
+      });
+      const payments = Array.from({ length: o.count }, (_, i) => {
+        const dt = new Date(`${o.date}T12:00:00`);
+        dt.setMonth(dt.getMonth() + i + 1);
+        return { n: i + 1, due: dt.toISOString().slice(0, 10), principal: round2(o.amount / o.count), interest: round2((o.interest || 0) / o.count), paid: false };
+      });
+      d.loans.push({ id: uid(), name: o.name || "تسهیلات", amount: o.amount, interest: o.interest || 0, count: o.count, date: o.date, payments });
+      return tx;
+    },
+    payInstallment(S, o) {
+      const d = D(S);
+      const ln = d.loans.find((x) => x.id === o.loanId);
+      const p = ln?.payments.find((x) => x.n === o.n);
+      if (!ln || !p || p.paid)
+        throw new Error("این قسط قابل پرداخت نیست.");
+      const tx = record(S, d, {
+        date: o.date,
+        type: "پرداخت قسط",
+        amount: round2(p.principal + p.interest),
+        accountId: o.accountId,
+        desc: `قسط ${fmt(p.n)} ${ln.name}`,
+        lines: [
+          L("205001", p.principal, 0, ln.name),
+          L("505001", p.interest, 0, ln.name),
+          L(cashCode(d, o.accountId), 0, round2(p.principal + p.interest), accountName(d, o.accountId), o.accountId)
+        ]
+      });
+      p.paid = true;
+      return tx;
+    },
+    manual(S, o) {
+      const d = D(S);
+      const lines = o.rows.filter((r) => r.code && (r.debit || r.credit)).map((r) => L(r.code, r.debit || 0, r.credit || 0, r.detail || ""));
+      return record(S, d, { ...o, type: "سند دستی", amount: round2(lines.reduce((a, l) => a + l.debit, 0)), desc: o.desc || "سند حسابداری دستی", lines });
+    },
+    reverseTx(S, txId, date) {
+      const d = D(S);
+      if (!["مدیر", "حسابدار"].includes(S.settings.role))
+        throw new Error("برگشت سند فقط با نقش مدیر یا حسابدار ممکن است. حذف سند در این سیستم وجود ندارد.");
+      const tx = d.txs.find((x) => x.id === txId);
+      if (!tx || tx.reversed)
+        throw new Error("این عملیات قابل برگشت نیست.");
+      const j = d.journals.find((x) => x.no === tx.journalNo);
+      if (!j)
+        throw new Error("سند مبنا پیدا نشد.");
+      const lines = j.lines.map((l) => ({ ...l, debit: l.credit, credit: l.debit }));
+      const rj = postJournal(S, d, { date, type: "سند برگشتی", desc: `برگشت سند ${j.no}: ${tx.desc}`, lines, reversalOf: j.no });
+      tx.stockEffects.forEach((e) => moveStock(d, e.pid, e.wid, -e.delta));
+      tx.reversed = true;
+      tx.reversalJournalNo = rj.no;
+      audit(d, S, `برگشت عملیات «${tx.desc}» با سند ${rj.no}`);
+      return rj;
+    },
+    closePeriod(S, date) {
+      const d = D(S);
+      if (S.settings.role !== "مدیر")
+        throw new Error("بستن دورهٔ مالی فقط با نقش مدیر ممکن است.");
+      const lines = [];
+      let net = 0;
+      for (const code of Object.keys(ACC).filter((c) => c[0] === "4" || c[0] === "5")) {
+        const b = lineSum(d, (l) => l.code === code, "", date).bal;
+        if (Math.abs(b) < 0.01)
+          continue;
+        lines.push(b > 0 ? L(code, 0, b) : L(code, -b, 0));
+        net += -b;
+      }
+      if (!lines.length)
+        throw new Error("درآمد یا هزینه‌ای برای بستن دوره وجود ندارد.");
+      lines.push(net >= 0 ? L("302001", 0, round2(net)) : L("302001", round2(-net), 0));
+      const j = postJournal(S, d, { date, type: "بستن دورهٔ مالی", desc: `بستن دوره تا ${faDate(date)} — انتقال سود و زیان به سود انباشته`, lines });
+      d.closedThrough = date;
+      audit(d, S, `بستن دورهٔ مالی تا ${faDate(date)} با سند ${j.no}`);
+      return j;
+    }
+  };
+  function profit(d, from = "", to = "") {
+    const rev = -lineSum(d, (l) => l.code[0] === "4", from, to).bal;
+    const cogs = codeBal(d, "5010", from, to);
+    const exp = lineSum(d, (l) => l.code[0] === "5" && !l.code.startsWith("5010"), from, to).bal;
+    return { rev: round2(rev), cogs: round2(cogs), exp: round2(exp), gross: round2(rev - cogs), net: round2(rev - cogs - exp) };
+  }
+  var salesOn = (d, from, to) => round2(-lineSum(d, (l) => l.code.startsWith("4010"), from, to).bal);
+  var expenseOn = (d, from, to) => round2(lineSum(d, (l) => l.code[0] === "5" && !l.code.startsWith("5010"), from, to).bal);
+  function dueDebts(d, on = today()) {
+    let sum = 0;
+    const rows = [];
+    for (const t of d.txs)
+      if (!t.reversed && t.type === "خرید" && t.meta?.pay === "اعتباری" && t.due && t.due <= on) {
+        sum += t.amount;
+        rows.push(t);
+      }
+    for (const c of d.checks)
+      if (c.kind === "پرداختی" && c.status === "در جریان" && c.due <= on) {
+        sum += c.amount;
+        rows.push({ desc: `چک پرداختی ${c.no}`, amount: c.amount, due: c.due });
+      }
+    for (const ln of d.loans)
+      for (const p of ln.payments)
+        if (!p.paid && p.due <= on) {
+          sum += p.principal + p.interest;
+          rows.push({ desc: `قسط ${ln.name}`, amount: p.principal + p.interest, due: p.due });
+        }
+    return { sum: round2(Math.min(sum, Math.max(0, payableOf(d)) + Math.max(0, -codeBal(d, "2020")) + Math.max(0, -codeBal(d, "2050")) || sum)), raw: round2(sum), rows };
+  }
+  function alerts(S, d) {
+    const out = [];
+    const t = today();
+    for (const p of d.products) {
+      const q = stockOf(d, p.id);
+      if (p.min > 0 && q <= p.min)
+        out.push({ kind: "موجودی کم", text: `«${p.name}» فقط ${fmt(q)} ${p.unit || ""} مانده (حداقل ${fmt(p.min)}). سفارش پیشنهادی: ${fmt(Math.max(0, p.min * 2 - q))} ${p.unit || ""}` });
+      if (p.expiry && p.expiry <= addDays(t, 30) && q > 0)
+        out.push({ kind: "انقضا", text: `«${p.name}» در ${faDate(p.expiry)} منقضی می‌شود و ${fmt(q)} ${p.unit || ""} موجودی دارد.` });
+    }
+    for (const c of d.checks)
+      if (c.status === "در جریان" && c.due <= addDays(t, 7))
+        out.push({ kind: "چک", text: `چک ${c.kind} ${c.no} به مبلغ ${fmt(c.amount)} ${S.settings.currency} در ${faDate(c.due)} سررسید ${c.due < t ? "شده است" : "می‌شود"}.` });
+    for (const tx of d.txs)
+      if (!tx.reversed && tx.due && tx.due <= t && (tx.type === "فروش" || tx.type === "خرید") && tx.meta?.pay === "اعتباری")
+        out.push({ kind: "سررسید", text: `${tx.desc} — ${fmt(tx.amount)} ${S.settings.currency}، سررسید ${faDate(tx.due)}` });
+    for (const ln of d.loans)
+      for (const p of ln.payments)
+        if (!p.paid && p.due <= addDays(t, 7))
+          out.push({ kind: "قسط", text: `قسط ${fmt(p.n)} «${ln.name}» ${fmt(p.principal + p.interest)} ${S.settings.currency} — ${faDate(p.due)}` });
+    for (const p of d.partners) {
+      const r = receivableOf(d, p.id);
+      if (p.limit > 0 && r > p.limit * 0.85)
+        out.push({ kind: "اعتبار مشتری", text: `بدهی «${p.name}» ${fmt(r)} از سقف ${fmt(p.limit)} ${S.settings.currency} است.` });
+    }
+    return out;
+  }
+  function fraudChecks(S, d) {
+    const out = [];
+    const seen = new Map;
+    for (const t of d.txs) {
+      if (t.reversed || !["فروش", "خرید", "هزینه"].includes(t.type))
+        continue;
+      const k = `${t.type}|${t.partnerId}|${t.amount}|${t.date}`;
+      if (seen.has(k))
+        out.push({ kind: "فاکتور یا ثبت تکراری احتمالی", chance: "بالا", text: `«${t.desc}» (سند ${fmt(t.journalNo)}) با سند ${fmt(seen.get(k).journalNo)} در همان روز، همان مبلغ ${fmt(t.amount)} ${S.settings.currency} و همان طرف حساب ثبت شده است.` });
+      else
+        seen.set(k, t);
+    }
+    const exps = d.txs.filter((t) => t.type === "هزینه" && !t.reversed);
+    if (exps.length >= 4) {
+      const sorted = [...exps].sort((a, b) => a.amount - b.amount);
+      const med = sorted[Math.floor(sorted.length / 2)].amount;
+      for (const t of exps)
+        if (med > 0 && t.amount > med * 3)
+          out.push({ kind: "هزینهٔ غیرعادی", chance: "متوسط", text: `«${t.desc}» ${fmt(t.amount)} ${S.settings.currency} در ${faDate(t.date)} (سند ${fmt(t.journalNo)}) بیش از سه برابر میانهٔ هزینه‌ها (${fmt(med)}) است.` });
+    }
+    for (const t of d.txs)
+      if (t.type === "خرید" && !t.reversed)
+        for (const i of t.items) {
+          const p = d.products.find((x) => x.id === i.pid);
+          if (p?.avg > 0 && i.price > p.avg * 1.4)
+            out.push({ kind: "افزایش غیرعادی قیمت خرید", chance: "متوسط", text: `«${p.name}» در سند ${fmt(t.journalNo)} با ${fmt(i.price)} خریده شده؛ بهای میانگین ${fmt(p.avg)} ${S.settings.currency} است.` });
+        }
+    for (const p of d.products)
+      if (stockOf(d, p.id) < 0)
+        out.push({ kind: "مغایرت انبار", chance: "قطعی", text: `موجودی «${p.name}» منفی است (${fmt(stockOf(d, p.id))}).` });
+    const invBook = codeBal(d, "1030");
+    const invReal = round2(d.products.reduce((a, p) => a + stockOf(d, p.id) * (p.avg || p.buy || 0), 0));
+    if (Math.abs(invBook - invReal) > Math.max(1000, Math.abs(invBook) * 0.02))
+      out.push({ kind: "اختلاف ارزش انبار و دفتر", chance: "متوسط", text: `دفتر کل ${fmt(invBook)} و ارزش موجودی با بهای میانگین ${fmt(invReal)} ${S.settings.currency} است؛ تخفیف خرید و اصلاحات می‌تواند علت باشد.` });
+    for (const a of d.accounts)
+      if (cashOf(d, a.id) < 0)
+        out.push({ kind: "ماندهٔ منفی نقدی", chance: "قطعی", text: `ماندهٔ «${a.name}» منفی است (${fmt(cashOf(d, a.id))} ${S.settings.currency})؛ پرداخت بیش از موجودی ثبت شده است.` });
+    for (const t of d.txs)
+      if (!t.reversed && t.date > today())
+        out.push({ kind: "تاریخ آینده", chance: "کم", text: `«${t.desc}» با تاریخ آیندهٔ ${faDate(t.date)} ثبت شده است (سند ${fmt(t.journalNo)}).` });
+    return out;
+  }
+  function cashForecast(d, days = 90) {
+    const t = today();
+    const past = addDays(t, -30);
+    const cashIn = lineSum(d, (l) => l.code.startsWith("1010"), past, t);
+    const dailyNet = round2((cashIn.dr - cashIn.cr) / 30);
+    const end = addDays(t, days);
+    const checksIn = d.checks.filter((c) => c.kind === "دریافتی" && c.status === "در جریان" && c.due <= end).reduce((a, c) => a + c.amount, 0);
+    const checksOut = d.checks.filter((c) => c.kind === "پرداختی" && c.status === "در جریان" && c.due <= end).reduce((a, c) => a + c.amount, 0);
+    const inst = d.loans.flatMap((l) => l.payments).filter((p) => !p.paid && p.due <= end).reduce((a, p) => a + p.principal + p.interest, 0);
+    const now = cashOf(d);
+    return {
+      now,
+      dailyNet,
+      checksIn,
+      checksOut,
+      inst,
+      receivables: receivableOf(d),
+      payables: payableOf(d),
+      projected: round2(now + dailyNet * days + checksIn - checksOut - inst),
+      days,
+      end
+    };
+  }
+  function productStats(d) {
+    return d.products.map((p) => {
+      let qty = 0, rev = 0, cost = 0;
+      for (const t of d.txs) {
+        if (t.reversed)
+          continue;
+        const sign = t.type === "فروش" ? 1 : t.type === "مرجوعی فروش" ? -1 : 0;
+        if (!sign)
+          continue;
+        for (const i of t.items)
+          if (i.pid === p.id) {
+            qty += sign * i.qty;
+            rev += sign * i.qty * i.price;
+            cost += sign * i.qty * (i.cost ?? p.avg ?? 0);
+          }
+      }
+      return { p, qty: round2(qty), rev: round2(rev), cost: round2(cost), profit: round2(rev - cost), stock: stockOf(d, p.id) };
+    }).sort((a, b) => b.profit - a.profit);
+  }
+  var WORDS = { "یک": 1, "دو": 2, "سه": 3, "چهار": 4, "پنج": 5, "شش": 6, "هفت": 7, "هشت": 8, "نه": 9, "ده": 10, "یازده": 11, "دوازده": 12, "پانزده": 15, "بیست": 20, "سی": 30, "چهل": 40, "پنجاه": 50, "شصت": 60, "هفتاد": 70, "هشتاد": 80, "نود": 90, "صد": 100, "دویست": 200, "سیصد": 300, "چهارصد": 400, "پانصد": 500, "نیم": 0.5 };
+  function parseAmount(q) {
+    const s = q.replace(/[۰-۹]/g, (c) => String("۰۱۲۳۴۵۶۷۸۹".indexOf(c))).replace(/[٬,]/g, "");
+    const mult = [[/میلیارد/, 1e9], [/میلیون/, 1e6], [/هزار/, 1000]];
+    for (const [re, m] of mult) {
+      const idx = s.search(re);
+      if (idx < 0)
+        continue;
+      const before = s.slice(0, idx).trim();
+      const dm = before.match(/(\d+(?:\.\d+)?)\s*$/);
+      if (dm)
+        return parseFloat(dm[1]) * m;
+      const toks = before.split(/\s+/).filter((w) => w !== "و");
+      let v = 0, found = false;
+      for (const t of toks.slice(-3))
+        if (WORDS[t] !== undefined) {
+          v += WORDS[t];
+          found = true;
+        }
+      if (found)
+        return v * m;
+      return m;
+    }
+    const m = s.match(/\d+(?:\.\d+)?/);
+    return m ? parseFloat(m[0]) : 0;
+  }
+  function assistant(S, qRaw) {
+    const d = D(S);
+    const q = qRaw.trim();
+    const cur = S.settings.currency;
+    const t = today();
+    const M = (n) => `${fmt(n)} ${cur}`;
+    const src = (pred) => d.txs.filter((x) => !x.reversed && pred(x)).slice(-8).map((x) => `سند ${fmt(x.journalNo)}: ${x.desc} — ${M(x.amount)} (${faDate(x.date)})`);
+    const monthStart = faMonthStart(t);
+    const wantsRecord = /(ثبت کن|ثبتش کن|بنویس|اضافه کن|فروختم|خریدم|گرفتم|دادم|پرداخت کردم|هزینه کردم)/.test(q) && !/چقدر|چند|کدام|چیست|؟|\?/.test(q.replace(/ثبت کن.*/, ""));
+    if (wantsRecord || /^(هزینه|فروش|دریافت|پرداخت|درآمد)\b.*(میلیون|هزار|میلیارد|\d)/.test(q)) {
+      const amount = parseAmount(q);
+      if (!amount)
+        return { text: "مبلغ را در جمله پیدا نکردم. مثلاً بگویید: «هزینهٔ اجاره ۵ میلیون تومان ثبت کن»." };
+      const partner = d.partners.find((p) => q.includes(p.name));
+      if (/هزینه/.test(q)) {
+        const cat = EXPENSE_CATS.find((c) => q.includes(c[1].split("،")[0]) || q.includes(c[1]))?.[1] ?? (/اجاره/.test(q) ? "اجاره" : /تبلیغ/.test(q) ? "تبلیغات و بازاریابی" : /حمل|بنزین|سوخت/.test(q) ? "حمل‌ونقل و سوخت" : /برق|آب|گاز|تلفن/.test(q) ? "آب، برق، گاز و تلفن" : "سایر هزینه‌ها");
+        return { text: `آمادهٔ ثبت است: هزینهٔ «${cat}» به مبلغ ${M(amount)} از صندوق، امروز. تأیید می‌کنید؟`, pending: { op: "expense", args: { date: t, amount, category: cat, accountId: "a1", desc: q.slice(0, 80) } } };
+      }
+      if (/دریافت|گرفتم/.test(q)) {
+        if (!partner)
+          return { text: `مبلغ ${M(amount)} را فهمیدم، ولی نام مشتری در پرونده‌ها پیدا نشد. اول مشتری را در بخش «مشتریان و تأمین‌کنندگان» بسازید یا نام دقیقش را بنویسید.` };
+        return { text: `آمادهٔ ثبت است: دریافت ${M(amount)} از «${partner.name}» به صندوق. تأیید می‌کنید؟`, pending: { op: "receipt", args: { date: t, amount, partnerId: partner.id, accountId: "a1" } } };
+      }
+      if (/پرداخت/.test(q)) {
+        if (!partner)
+          return { text: `مبلغ ${M(amount)} را فهمیدم، ولی نام تأمین‌کننده در پرونده‌ها پیدا نشد. نام دقیق پرونده را بنویسید.` };
+        return { text: `آمادهٔ ثبت است: پرداخت ${M(amount)} به «${partner.name}» از صندوق. تأیید می‌کنید؟`, pending: { op: "payment", args: { date: t, amount, partnerId: partner.id, accountId: "a1" } } };
+      }
+      if (/فروش|فروختم/.test(q))
+        return { text: `آمادهٔ ثبت است: فروش نقدی ${M(amount)} (بدون خروج کالا از انبار). اگر کالای مشخصی فروخته‌اید، از بخش «فروش» فاکتور بزنید تا انبار هم به‌روز شود. تأیید می‌کنید؟`, pending: { op: "quickSale", args: { date: t, amount, accountId: "a1", desc: q.slice(0, 80) } } };
+      if (/درآمد/.test(q))
+        return { text: `آمادهٔ ثبت است: درآمد ${M(amount)} به صندوق. تأیید می‌کنید؟`, pending: { op: "income", args: { date: t, amount, accountId: "a1", desc: q.slice(0, 80) } } };
+    }
+    if (/غیرعادی|مشکوک|تقلب|تکراری|مغایرت/.test(q)) {
+      const f = fraudChecks(S, d);
+      return { text: f.length ? f.map((x) => `• ${x.kind} (احتمال ${x.chance}): ${x.text}`).join(`
+`) : "در داده‌های ثبت‌شده مورد غیرعادی، فاکتور تکراری یا مغایرتی پیدا نشد." };
+    }
+    if (/پیش‌?بینی|نقدینگی.*آینده|سه ماه|۳ ماه/.test(q)) {
+      const f = cashForecast(d, 90);
+      return { text: `پیش‌بینی نقدینگی تا ${faDate(f.end)} (بر پایهٔ میانگین ۳۰ روز گذشته، نه عدد قطعی):
+موجودی نقدی امروز ${M(f.now)}؛ خالص جریان نقدی روزانهٔ اخیر ${M(f.dailyNet)}؛ چک‌های دریافتی پیش‌رو ${M(f.checksIn)}؛ چک‌های پرداختی ${M(f.checksOut)}؛ اقساط ${M(f.inst)}.
+موجودی پیش‌بینی‌شده: ${M(f.projected)}${f.projected < 0 ? " — هشدار: با این روند کمبود نقدینگی دارید." : ""}
+مطالبات باز ${M(f.receivables)} و بدهی به تأمین‌کنندگان ${M(f.payables)} در این برآورد جدا دیده شده‌اند.` };
+    }
+    if (/بیشترین بدهی|بدهکارترین|کدام مشتری/.test(q)) {
+      const rows = d.partners.map((p) => ({ p, r: receivableOf(d, p.id) })).filter((x) => x.r > 0).sort((a, b) => b.r - a.r);
+      if (!rows.length)
+        return { text: "هیچ مشتری بدهی بازی ندارد." };
+      return {
+        text: `بیشترین بدهی را «${rows[0].p.name}» دارد: ${M(rows[0].r)}.` + (rows.length > 1 ? `
+بعدی‌ها: ${rows.slice(1, 4).map((x) => `${x.p.name} ${M(x.r)}`).join("، ")}` : ""),
+        sources: src((x) => x.partnerId === rows[0].p.id)
+      };
+    }
+    if (/سود.*کالا|کالا.*سود|پرسود|پرفروش|کم‌?فروش/.test(q)) {
+      const st = productStats(d).filter((x) => x.qty !== 0);
+      if (!st.length)
+        return { text: "هنوز فروش کالایی ثبت نشده است." };
+      return { text: st.slice(0, 5).map((x, i) => `${fmt(i + 1)}. ${x.p.name}: ${fmt(x.qty)} ${x.p.unit || ""} فروش، سود ${M(x.profit)} (فروش ${M(x.rev)} منهای بهای تمام‌شده ${M(x.cost)})`).join(`
+`) };
+    }
+    if (/موجودی انبار|انبار چقدر|کمبود|سفارش خرید/.test(q)) {
+      if (!d.products.length)
+        return { text: "هنوز کالایی تعریف نشده است." };
+      const val = d.products.reduce((a, p) => a + stockOf(d, p.id) * (p.avg || p.buy || 0), 0);
+      const low = alerts(S, d).filter((a) => a.kind === "موجودی کم");
+      return { text: `ارزش موجودی انبار با بهای میانگین ${M(val)} است و ${fmt(d.products.length)} کالا تعریف شده.
+` + d.products.slice(0, 8).map((p) => `• ${p.name}: ${fmt(stockOf(d, p.id))} ${p.unit || ""}`).join(`
+`) + (low.length ? `
+
+پیشنهاد سفارش:
+${low.map((a) => "• " + a.text).join(`
+`)}` : "") };
+    }
+    if (/سربه‌?سر/.test(q)) {
+      const p = profit(d, monthStart, t);
+      const margin = p.rev > 0 ? (p.rev - p.cogs) / p.rev : 0;
+      return { text: margin > 0 ? `نقطهٔ سربه‌سر این ماه حدود ${M(p.exp / margin)} فروش است (هزینه‌های دوره ${M(p.exp)} ÷ حاشیهٔ سود ناخالص ${fmt(margin * 100)}٪). فروش ثبت‌شدهٔ ماه ${M(p.rev)} است.` : "برای محاسبهٔ سربه‌سر اول باید فروش و بهای تمام‌شدهٔ این ماه ثبت شده باشد." };
+    }
+    if (/چک/.test(q)) {
+      const open = d.checks.filter((c) => c.status === "در جریان");
+      return { text: open.length ? open.map((c) => `• چک ${c.kind} ${c.no} — ${partnerName(d, c.partnerId)}، ${M(c.amount)}، سررسید ${faDate(c.due)}`).join(`
+`) : "چک در جریانی وجود ندارد." };
+    }
+    if (/بدهکارم|بدهی من|چقدر بدهی/.test(q)) {
+      return {
+        text: `بدهی به تأمین‌کنندگان ${M(payableOf(d))}، چک‌های پرداختی در جریان ${M(-codeBal(d, "2020"))}، تسهیلات و اقساط ${M(-codeBal(d, "2050"))} و حقوق پرداختنی ${M(-codeBal(d, "2040"))} است. سررسیدشده‌ها: ${M(dueDebts(d).sum)}.`,
+        sources: src((x) => ["خرید", "چک پرداختی", "دریافت تسهیلات"].includes(x.type))
+      };
+    }
+    if (/مطالبات|طلب/.test(q))
+      return { text: `مطالبات از مشتریان ${M(receivableOf(d))} و چک‌های دریافتی در جریان ${M(codeBal(d, "1040"))} است.`, sources: src((x) => x.type === "فروش" && x.meta?.pay === "اعتباری") };
+    if (/موجودی نقدی|صندوق|بانک.*چقدر|پول.*چقدر/.test(q))
+      return { text: `موجودی نقدی کل ${M(cashOf(d))} است:
+` + d.accounts.map((a) => `• ${a.name}: ${M(cashOf(d, a.id))}`).join(`
+`) };
+    if (/سود/.test(q)) {
+      const isMonth = /ماه/.test(q);
+      const p = profit(d, isMonth ? monthStart : t, t);
+      return {
+        text: `سود خالص ${isMonth ? "این ماه تا امروز" : "امروز"} ${M(p.net)} است. درآمد ${M(p.rev)}، بهای تمام‌شده ${M(p.cogs)}، هزینه‌ها ${M(p.exp)}، سود ناخالص ${M(p.gross)}.`,
+        sources: src((x) => x.date >= (isMonth ? monthStart : t))
+      };
+    }
+    if (/فروش/.test(q)) {
+      const isMonth = /ماه/.test(q);
+      const from = isMonth ? monthStart : t;
+      return {
+        text: `فروش خالص ${isMonth ? "این ماه تا امروز" : "امروز"} ${M(salesOn(d, from, t))} است (پس از تخفیف و مرجوعی، بدون ارزش افزوده).`,
+        sources: src((x) => ["فروش", "فروش سریع", "مرجوعی فروش"].includes(x.type) && x.date >= from)
+      };
+    }
+    if (/هزینه/.test(q)) {
+      const isMonth = /ماه/.test(q);
+      const from = isMonth ? monthStart : t;
+      return {
+        text: `هزینه‌های ${isMonth ? "این ماه تا امروز" : "امروز"} ${M(expenseOn(d, from, t))} است (بدون بهای تمام‌شدهٔ کالا).`,
+        sources: src((x) => ["هزینه", "حقوق و دستمزد", "ضایعات"].includes(x.type) && x.date >= from)
+      };
+    }
+    if (/گزارش|خلاصه|وضعیت/.test(q)) {
+      const p = profit(d, monthStart, t);
+      return { text: `گزارش این ماه تا ${faDate(t)}:
+فروش خالص ${M(salesOn(d, monthStart, t))}؛ سود ناخالص ${M(p.gross)}؛ هزینه‌ها ${M(p.exp)}؛ سود خالص ${M(p.net)}.
+موجودی نقدی ${M(cashOf(d))}؛ مطالبات ${M(receivableOf(d))}؛ بدهی به تأمین‌کنندگان ${M(payableOf(d))}؛ ارزش انبار ${M(codeBal(d, "1030"))}.
+گزارش کامل و خروجی Excel در بخش «گزارش‌ها» است.` };
+    }
+    if (/هشدار|یادآوری|سررسید/.test(q)) {
+      const a = alerts(S, d);
+      return { text: a.length ? a.map((x) => `• ${x.kind}: ${x.text}`).join(`
+`) : "هشدار فعالی نیست؛ موجودی‌ها و سررسیدها مرتب‌اند." };
+    }
+    if (/سلام|راهنما|کمک|چه کار|چیکار/.test(q))
+      return { text: "سلام! از من بپرسید: «امروز چقدر فروش داشتم؟»، «سود خالص این ماه چقدر است؟»، «کدام مشتری بیشترین بدهی را دارد؟»، «هزینه‌های غیرعادی را پیدا کن»، «وضعیت نقدینگی سه ماه آینده را پیش‌بینی کن» — یا بگویید «هزینهٔ اجاره ۵ میلیون تومان ثبت کن». همهٔ پاسخ‌ها از سندهای واقعی خودتان محاسبه می‌شود." };
+    return { text: "این را از داده‌ها نفهمیدم و عدد ساختگی هم نمی‌سازم. می‌توانید دربارهٔ فروش، سود، هزینه، موجودی نقدی، مطالبات، بدهی، انبار، چک، سربه‌سر، پیش‌بینی نقدینگی یا هزینه‌های غیرعادی بپرسید، یا یک عملیات را با جمله ثبت کنید." };
+  }
+  function addSample(S) {
+    if (S.companies.some((c) => c.sample)) {
+      S.active = S.companies.find((c) => c.sample).id;
+      return;
+    }
+    const id = "sample-" + uid();
+    S.companies.push({ id, name: "داده نمونه — فروشگاه آزمایشی", kind: "شرکت", sample: true });
+    S.data[id] = emptyData();
+    const prev = S.active;
+    S.active = id;
+    const d = D(S);
+    const t = today();
+    try {
+      d.warehouses.push({ id: "w2", name: "انبار شعبه" });
+      const P = (name, cat, buy, sell, min, code) => {
+        const p = { id: uid(), name, cat, unit: "عدد", buy, sell, avg: buy, min, code, expiry: "" };
+        d.products.push(p);
+        return p;
+      };
+      const tea = P("چای ایرانی ۵۰۰ گرمی", "خواربار", 180000, 245000, 20, "6260001001");
+      const oil = P("روغن پخت‌وپز ۱٫۵ لیتری", "خواربار", 92000, 118000, 30, "6260001002");
+      const rice = P("برنج ایرانی ۵ کیلویی", "خواربار", 640000, 790000, 10, "6260001003");
+      const shampoo = P("شامپو روزانه", "بهداشتی", 68000, 98000, 15, "6260001004");
+      const cust = { id: uid(), name: "سوپرمارکت رضایی", kind: "مشتری", phone: "", limit: 60000000, note: "" };
+      const cust2 = { id: uid(), name: "کافهٔ مهر", kind: "مشتری", phone: "", limit: 20000000, note: "" };
+      const sup = { id: uid(), name: "پخش مواد غذایی پارس", kind: "تأمین‌کننده", phone: "", limit: 0, note: "" };
+      d.partners.push(cust, cust2, sup);
+      d.employees.push({ id: uid(), name: "علی محمدی", role: "فروشنده", base: 18000000, phone: "" }, { id: uid(), name: "سارا کریمی", role: "حسابدار", base: 24000000, phone: "" });
+      Ops.capital(S, { date: addDays(t, -20), amount: 300000000, accountId: "a2", desc: "سرمایهٔ اولیه (داده نمونه)" });
+      Ops.transfer(S, { date: addDays(t, -20), amount: 30000000, accountId: "a2", toId: "a1" });
+      Ops.purchase(S, {
+        date: addDays(t, -18),
+        partnerId: sup.id,
+        warehouseId: "w1",
+        pay: "اعتباری",
+        due: addDays(t, 12),
+        discount: 0,
+        vatRate: 0,
+        accountId: "a2",
+        items: [{ pid: tea.id, qty: 200, price: 180000 }, { pid: oil.id, qty: 300, price: 92000 }, { pid: rice.id, qty: 80, price: 640000 }, { pid: shampoo.id, qty: 120, price: 68000 }]
+      });
+      Ops.sale(S, {
+        date: addDays(t, -9),
+        partnerId: cust.id,
+        warehouseId: "w1",
+        pay: "اعتباری",
+        due: addDays(t, 6),
+        discount: 500000,
+        vatRate: 0,
+        accountId: "a1",
+        items: [{ pid: tea.id, qty: 60, price: 245000 }, { pid: rice.id, qty: 25, price: 790000 }]
+      });
+      Ops.sale(S, {
+        date: addDays(t, -4),
+        partnerId: cust2.id,
+        warehouseId: "w1",
+        pay: "اعتباری",
+        due: addDays(t, -1),
+        discount: 0,
+        vatRate: 0,
+        accountId: "a1",
+        items: [{ pid: tea.id, qty: 30, price: 245000 }, { pid: shampoo.id, qty: 20, price: 98000 }]
+      });
+      Ops.expense(S, { date: addDays(t, -6), amount: 15000000, category: "اجاره", accountId: "a2", desc: "اجارهٔ ماه فروشگاه" });
+      Ops.expense(S, { date: addDays(t, -3), amount: 2400000, category: "آب، برق، گاز و تلفن", accountId: "a1", desc: "قبض برق و اینترنت" });
+      Ops.receipt(S, { date: addDays(t, -2), amount: 1e7, partnerId: cust.id, accountId: "a2" });
+      Ops.checkIn(S, { date: addDays(t, -2), amount: 8000000, partnerId: cust.id, no: "۱۰۲۴۵", due: addDays(t, 10) });
+      Ops.sale(S, {
+        date: t,
+        partnerId: "",
+        warehouseId: "w1",
+        pay: "نقدی",
+        discount: 0,
+        vatRate: 0,
+        accountId: "a1",
+        items: [{ pid: oil.id, qty: 24, price: 118000 }, { pid: shampoo.id, qty: 12, price: 98000 }, { pid: tea.id, qty: 10, price: 245000 }]
+      });
+      Ops.expense(S, { date: t, amount: 850000, category: "حمل‌ونقل و سوخت", accountId: "a1", desc: "کرایهٔ ارسال سفارش‌ها" });
+      d.budgets.push({ id: uid(), category: "اجاره", amount: 16000000 }, { id: uid(), category: "تبلیغات و بازاریابی", amount: 5000000 });
+    } finally {
+      S.active = id;
+    }
+  }
+  var CSS = `
+.bos{--blue:#1565d8;--blue2:#0b4fae;--ink:#12233f;--dim:#64748f;--line:#e2eaf5;--bg:#f2f6fc;--green:#0e8a5f;--red:#c93b3b;--amber:#b26a00;
+font-family:Vazirmatn,Tahoma,system-ui,-apple-system,"Segoe UI",sans-serif;background:var(--bg);color:var(--ink);min-height:100%;direction:rtl;text-align:right;font-size:15px;line-height:1.7;-webkit-text-size-adjust:100%}
+.bos *{box-sizing:border-box;margin:0;padding:0}
+.bos button{font:inherit;cursor:pointer;border:0;background:none;color:inherit}
+.bos input,.bos select,.bos textarea{font:inherit;width:100%;min-height:46px;padding:9px 12px;border:1.5px solid var(--line);border-radius:12px;background:#fff;color:var(--ink)}
+.bos input:focus,.bos select:focus,.bos textarea:focus{outline:2px solid #b9d4f7;border-color:var(--blue)}
+.bos label{display:block;font-size:13px;color:var(--dim);font-weight:600;margin-bottom:5px}
+.bos h1{font-size:21px;font-weight:800}.bos h2{font-size:17px;font-weight:800}.bos h3{font-size:15px;font-weight:800}
+.bos .wrap{max-width:1060px;margin:0 auto;padding:14px 14px 96px}
+.bos .top{position:sticky;top:0;z-index:30;background:rgba(255,255,255,.94);backdrop-filter:blur(8px);border-bottom:1px solid var(--line)}
+.bos .topin{max-width:1060px;margin:0 auto;padding:10px 14px;display:flex;gap:8px;align-items:center}
+.bos .top select{width:auto;min-height:40px;font-weight:700;border-radius:11px;max-width:46vw}
+.bos .iconbtn{width:42px;height:42px;flex:0 0 42px;display:grid;place-items:center;border-radius:12px;background:#eaf2fd;color:var(--blue2)}
+.bos .iconbtn svg,.bos .tile svg,.bos .bnav svg,.bos .back svg,.bos .btn svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.bos .navlinks{display:none;gap:4px;margin-inline-start:auto}
+.bos .navlinks button{padding:8px 12px;border-radius:10px;font-weight:700;color:var(--dim)}
+.bos .navlinks button.on{background:#eaf2fd;color:var(--blue2)}
+.bos .mode{margin-inline-start:auto;display:flex;background:#eaf2fd;border-radius:12px;padding:3px}
+.bos .mode button{padding:6px 12px;border-radius:9px;font-size:13px;font-weight:700;color:var(--dim);min-height:34px}
+.bos .mode button.on{background:#fff;color:var(--blue2);box-shadow:0 1px 4px rgba(18,35,63,.12)}
+.bos .card{background:#fff;border:1px solid var(--line);border-radius:18px;padding:16px}
+.bos .hero{background:linear-gradient(135deg,#0b4fae,#1780e8 70%,#35a0f0);color:#fff;border-radius:22px;padding:20px;box-shadow:0 12px 28px rgba(11,79,174,.22)}
+.bos .hero .big{font-size:clamp(26px,6vw,38px);font-weight:900;letter-spacing:-.5px;line-height:1.35}
+.bos .hero .lab{opacity:.85;font-size:13px;font-weight:600}
+.bos .herorow{display:flex;gap:18px;flex-wrap:wrap;margin-top:14px;padding-top:14px;border-top:1px solid rgba(255,255,255,.25)}
+.bos .herorow b{font-size:17px;display:block;line-height:1.4}
+.bos .grid2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.bos .grid4{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.bos .stat{background:#fff;border:1px solid var(--line);border-radius:16px;padding:13px 14px}
+.bos .stat .lab{font-size:12.5px;color:var(--dim);font-weight:700}
+.bos .stat .val{font-size:18px;font-weight:900;line-height:1.5}
+.bos .cur{font-size:11px;color:var(--dim);font-weight:600}
+.bos .tiles{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.bos .tile{background:#fff;border:1px solid var(--line);border-radius:18px;padding:17px 14px;text-align:right;display:flex;flex-direction:column;gap:9px;min-height:104px;transition:border-color .15s,transform .15s}
+.bos .tile:hover{border-color:#b9d4f7}
+.bos .tile:active{transform:scale(.985)}
+.bos .tile .ic{width:44px;height:44px;border-radius:13px;display:grid;place-items:center;background:#eaf2fd;color:var(--blue2)}
+.bos .tile b{font-size:15.5px;line-height:1.45}
+.bos .tile span{font-size:12px;color:var(--dim);line-height:1.5}
+.bos .btn{display:inline-flex;align-items:center;justify-content:center;gap:7px;background:var(--blue);color:#fff;font-weight:800;border-radius:13px;padding:11px 18px;min-height:48px}
+.bos .btn:active{background:var(--blue2)}
+.bos .btn.ghost{background:#eaf2fd;color:var(--blue2)}
+.bos .btn.plain{background:#fff;border:1.5px solid var(--line);color:var(--ink)}
+.bos .btn.danger{background:#fdecec;color:var(--red)}
+.bos .btn.sm{min-height:38px;padding:6px 13px;font-size:13px;border-radius:10px}
+.bos .btn.full{width:100%}
+.bos .tabs{display:flex;gap:7px;flex-wrap:wrap;margin:12px 0}
+.bos .tabs button{padding:8px 14px;border-radius:999px;background:#fff;border:1.5px solid var(--line);font-weight:700;font-size:13.5px;min-height:40px;color:var(--dim)}
+.bos .tabs button.on{background:var(--blue);border-color:var(--blue);color:#fff}
+.bos .row{display:flex;gap:9px;align-items:center;flex-wrap:wrap}
+.bos .spread{display:flex;gap:9px;align-items:center;justify-content:space-between;flex-wrap:wrap}
+.bos .form{display:grid;gap:12px}
+.bos .f2{display:grid;grid-template-columns:1fr 1fr;gap:11px}
+.bos .muted{color:var(--dim);font-size:13px}
+.bos .pos{color:var(--green)}.bos .neg{color:var(--red)}.bos .warn{color:var(--amber)}
+.bos .list{display:grid;gap:9px}
+.bos .item{background:#fff;border:1px solid var(--line);border-radius:15px;padding:12px 14px}
+.bos .item b{line-height:1.55}
+.bos .pill{display:inline-block;padding:1px 10px;border-radius:999px;background:#eaf2fd;color:var(--blue2);font-size:12px;font-weight:800}
+.bos .pill.g{background:#e5f6ef;color:var(--green)}.bos .pill.r{background:#fdecec;color:var(--red)}.bos .pill.a{background:#fdf2e0;color:var(--amber)}
+.bos .notice{border-radius:14px;padding:12px 14px;font-weight:700;font-size:14px;margin:12px 0}
+.bos .notice.ok{background:#e5f6ef;color:#0a6b4a}.bos .notice.err{background:#fdecec;color:#9c2626}.bos .notice.info{background:#eaf2fd;color:var(--blue2)}.bos .notice.amber{background:#fdf2e0;color:#8a5600}
+.bos .tbl{width:100%;border-collapse:collapse;font-size:13.5px}
+.bos .tbl th{text-align:right;color:var(--dim);font-size:12px;padding:8px 7px;border-bottom:2px solid var(--line);white-space:nowrap}
+.bos .tbl td{padding:8px 7px;border-bottom:1px solid #eef3fa;vertical-align:top}
+.bos .tbl tr.tot td{font-weight:900;border-top:2px solid var(--line);background:#f7faff}
+.bos .tblwrap{overflow-x:auto;background:#fff;border:1px solid var(--line);border-radius:16px;padding:6px 10px}
+.bos .back{display:inline-flex;align-items:center;gap:5px;font-weight:800;color:var(--blue2);padding:8px 4px;min-height:42px}
+.bos .chat{display:grid;gap:10px;margin:14px 0}
+.bos .msg{max-width:88%;padding:12px 15px;border-radius:18px;white-space:pre-wrap;line-height:1.85}
+.bos .msg.me{background:var(--blue);color:#fff;justify-self:start;border-end-start-radius:6px}
+.bos .msg.ai{background:#fff;border:1px solid var(--line);justify-self:end;border-end-end-radius:6px;width:88%}
+.bos .src{margin-top:9px;padding-top:8px;border-top:1px dashed var(--line);font-size:12px;color:var(--dim)}
+.bos .askbar{display:flex;gap:8px;padding:8px 0}
+.bos .chips{display:flex;gap:7px;flex-wrap:wrap}
+.bos .chips button{background:#fff;border:1.5px solid #cfe1f8;color:var(--blue2);border-radius:999px;padding:7px 13px;font-size:13px;font-weight:700;min-height:38px}
+.bos .bnav{position:fixed;bottom:0;right:0;left:0;z-index:40;background:rgba(255,255,255,.97);border-top:1px solid var(--line);display:grid;grid-template-columns:repeat(4,1fr);padding-bottom:env(safe-area-inset-bottom)}
+.bos .bnav button{display:flex;flex-direction:column;align-items:center;gap:1px;padding:8px 2px 7px;font-size:11.5px;font-weight:800;color:var(--dim);min-height:58px}
+.bos .bnav button.on{color:var(--blue2)}
+.bos .sec{margin-top:22px}
+.bos .empty{text-align:center;padding:28px 16px;color:var(--dim)}
+.bos .steps{display:grid;gap:9px}
+.bos .step{display:flex;gap:11px;align-items:flex-start}
+.bos .step i{flex:0 0 28px;width:28px;height:28px;border-radius:50%;background:#eaf2fd;color:var(--blue2);display:grid;place-items:center;font-style:normal;font-weight:900;font-size:13px}
+.bos img.doc{max-width:100%;border-radius:14px;border:1px solid var(--line)}
+.bos .printpage{background:#fff;padding:22px;border-radius:8px}
+@media(min-width:760px){
+ .bos .tiles{grid-template-columns:repeat(4,1fr)}
+ .bos .grid4{grid-template-columns:repeat(4,1fr)}
+ .bos .bnav{display:none}.bos .wrap{padding-bottom:40px}.bos .navlinks{display:flex}
+ .bos .askbar{bottom:0}.bos .form.narrow{max-width:640px}
+ .bos .cols{display:grid;grid-template-columns:1fr 1fr;gap:14px;align-items:start}
+}
+@media(max-width:380px){.bos .f2{grid-template-columns:1fr}.bos .stat .val{font-size:16px}}
+@media print{.bos .top,.bos .bnav,.bos .noprint{display:none!important}.bos{background:#fff}.bos .wrap{padding:0}}
+`;
+  var ICONS = {
+    plus: '<circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/>',
+    sale: '<path d="M4 5h2l2.4 11h10.4l2.2-8H7"/><circle cx="10" cy="20" r="1.4"/><circle cx="18" cy="20" r="1.4"/>',
+    buy: '<path d="M5 3h14v18l-2.3-1.6L14.4 21l-2.4-1.6L9.6 21l-2.3-1.6L5 21z"/><path d="M9 8h6M9 12h6"/>',
+    box: '<path d="M3 8l9-5 9 5v8l-9 5-9-5z"/><path d="M3 8l9 5 9-5M12 13v8"/>',
+    users: '<circle cx="9" cy="8" r="3.5"/><path d="M3 20c0-3.3 2.7-5 6-5s6 1.7 6 5"/><path d="M16 5a3.5 3.5 0 0 1 0 6.6M18.5 15.4c1.7.8 2.5 2.3 2.5 4.6"/>',
+    bank: '<path d="M3 9l9-6 9 6M4 9v11M20 9v11M8.5 9v11M15.5 9v11M2 20h20"/>',
+    chart: '<path d="M4 20V10M10 20V4M16 20v-8M21 20H3"/>',
+    ai: '<path d="M12 3l1.9 5.6L19.5 10l-5.6 1.9L12 17.5l-1.9-5.6L4.5 10l5.6-1.4z"/><path d="M19 16l.8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8z"/>',
+    home: '<path d="M4 11l8-7 8 7v9a1 1 0 0 1-1 1h-5v-6h-4v6H5a1 1 0 0 1-1-1z"/>',
+    gear: '<circle cx="12" cy="12" r="3.2"/><path d="M12 2.8v3M12 18.2v3M2.8 12h3M18.2 12h3M5.5 5.5l2.1 2.1M16.4 16.4l2.1 2.1M18.5 5.5l-2.1 2.1M7.6 16.4l-2.1 2.1"/>',
+    back: '<path d="M9 5l7 7-7 7"/>',
+    send: '<path d="M21 3L10 14M21 3l-7 18-4-7-7-4z"/>',
+    bell: '<path d="M6 16v-5a6 6 0 0 1 12 0v5l1.5 3h-15z"/><path d="M10 22a2.2 2.2 0 0 0 4 0"/>'
+  };
+  var icon = (n) => `<svg viewBox="0 0 24 24" aria-hidden="true">${ICONS[n] ?? ""}</svg>`;
+  function mount(root, adapter) {
+    if (!document.getElementById("bos-css")) {
+      const st = document.createElement("style");
+      st.id = "bos-css";
+      st.textContent = CSS;
+      document.head.appendChild(st);
+    }
+    root.classList.add("bos");
+    root.setAttribute("dir", "rtl");
+    root.setAttribute("lang", "fa");
+    let S = newState();
+    const ui = {
+      view: "home",
+      tab: "",
+      notice: null,
+      chat: [],
+      report: "خلاصهٔ مدیریتی",
+      from: faMonthStart(today()),
+      to: today(),
+      drafts: {},
+      doc: null,
+      docBusy: false,
+      saved: "",
+      partnerId: "",
+      printReport: false,
+      code: "101001"
+    };
+    let saveTimer = null;
+    const save = () => {
+      clearTimeout(saveTimer);
+      saveTimer = setTimeout(async () => {
+        try {
+          await adapter.save(JSON.stringify(S));
+          ui.saved = "ذخیره شد";
+        } catch {
+          ui.saved = "خطا در ذخیره";
+        }
+        const el = root.querySelector("[data-saved]");
+        if (el)
+          el.textContent = ui.saved;
+      }, 250);
+    };
+    const cur = () => S.settings.currency;
+    const M = (n) => `${fmt(n)} <span class="cur">${cur()}</span>`;
+    const go = (view, tab = "") => {
+      ui.view = view;
+      ui.tab = tab;
+      ui.notice = null;
+      ui.printReport = false;
+      render();
+      root.scrollIntoView();
+      window.scrollTo(0, 0);
+    };
+    const ok = (text) => {
+      ui.notice = { kind: "ok", text };
+    };
+    const err = (e) => {
+      ui.notice = { kind: "err", text: e?.message ?? String(e) };
+    };
+    const field = (label, inner) => `<div><label>${label}</label>${inner}</div>`;
+    const inp = (name, label, o = {}) => field(label, `<input name="${name}" aria-label="${esc(label)}" type="${o.type ?? "text"}" ${o.type === "number" || o.num ? 'inputmode="numeric"' : ""} value="${esc(o.value ?? "")}" placeholder="${esc(o.ph ?? "")}" ${o.required ? "required" : ""} ${o.step ? `step="${o.step}"` : ""}>`);
+    const sel = (name, label, options, value = "") => field(label, `<select name="${name}" aria-label="${esc(label)}">${options.map(([v, l]) => `<option value="${esc(v)}" ${v === value ? "selected" : ""}>${esc(l)}</option>`).join("")}</select>`);
+    const dateInp = (name = "date", label = "تاریخ", value = today()) => inp(name, label, { type: "date", value });
+    const accSel = (d, name = "accountId", label = "صندوق یا بانک") => sel(name, label, d.accounts.map((a) => [a.id, `${a.name} (${fmt(cashOf(d, a.id))})`]));
+    const partnerSel = (d, kinds, label, optional = false) => sel("partnerId", label, [
+      ...optional ? [["", "— بدون طرف حساب —"]] : [],
+      ...d.partners.filter((p) => kinds.includes(p.kind)).map((p) => [p.id, p.name])
+    ]);
+    const tabs = (items, active) => `<div class="tabs">${items.map((t) => `<button data-act="tab" data-arg="${esc(t)}" class="${t === active ? "on" : ""}">${t}</button>`).join("")}</div>`;
+    const head = (title, guide) => `
+    <button class="back" data-act="go" data-arg="home">${icon("back")} صفحهٔ اصلی</button>
+    <h1>${title}</h1><p class="muted" style="margin-top:3px">${guide}</p>`;
+    const notice = () => ui.notice ? `<div class="notice ${ui.notice.kind}" role="status">${esc(ui.notice.text)}</div>` : "";
+    const table = (heads, rows, total) => `<div class="tblwrap"><table class="tbl"><thead><tr>${heads.map((h) => `<th>${h}</th>`).join("")}</tr></thead>
+    <tbody>${rows.map((r) => `<tr>${r.map((c) => `<td>${c}</td>`).join("")}</tr>`).join("") || `<tr><td colspan="${heads.length}" class="muted">داده‌ای در این بازه نیست.</td></tr>`}
+    ${total ? `<tr class="tot">${total.map((c) => `<td>${c}</td>`).join("")}</tr>` : ""}</tbody></table></div>`;
+    const txList = (d, txs, limit = 30) => `<div class="list">${[...txs].reverse().slice(0, limit).map((t) => `
+    <div class="item"><div class="spread"><b>${esc(t.desc)}</b><b class="${["فروش", "فروش سریع", "دریافت", "سایر درآمد"].includes(t.type) ? "pos" : ""}">${M(t.amount)}</b></div>
+    <div class="row" style="margin-top:4px"><span class="pill">${esc(t.type)}</span><span class="muted">${faDate(t.date)} · سند ${fmt(t.journalNo)}${t.invoiceNo ? ` · فاکتور ${fmt(t.invoiceNo)}` : ""}${t.due ? ` · سررسید ${faDate(t.due)}` : ""}</span>
+    ${t.reversed ? '<span class="pill r">برگشت خورده</span>' : `<button class="btn ghost sm" data-act="reverse" data-arg="${t.id}">برگشت سند</button>`}
+    <button class="btn plain sm" data-act="showJournal" data-arg="${t.journalNo}">دیدن سند</button></div>
+    ${ui.journalNo === t.journalNo ? journalHtml(d, t.journalNo) : ""}</div>`).join("") || '<div class="card empty">هنوز چیزی ثبت نشده است.</div>'}</div>`;
+    const journalHtml = (d, no) => {
+      const j = d.journals.find((x) => x.no === no);
+      if (!j)
+        return "";
+      return `<div style="margin-top:10px">${table(["کد", "حساب", "تفصیلی", "بدهکار", "بستانکار"], j.lines.map((l) => [fmt(+l.code), esc(l.name), esc(l.detail || "—"), l.debit ? fmt(l.debit) : "—", l.credit ? fmt(l.credit) : "—"]), ["", "جمع سند (متوازن)", "", fmt(j.lines.reduce((a, l) => a + l.debit, 0)), fmt(j.lines.reduce((a, l) => a + l.credit, 0))])}</div>`;
+    };
+    const SECTIONS = [
+      ["record", "ثبت عملیات", "هزینه، دریافت، پرداخت، جملهٔ فارسی و سند", "plus"],
+      ["sales", "فروش", "فاکتور نقدی و اعتباری، مرجوعی", "sale"],
+      ["purchases", "خرید و هزینه", "خرید کالا و هزینه‌های روزمره", "buy"],
+      ["stock", "کالا و انبار", "موجودی، بارکد، هشدار و ضایعات", "box"],
+      ["people", "مشتریان و تأمین‌کنندگان", "پرونده، بدهی، کارکنان و حقوق", "users"],
+      ["money", "حساب‌ها و بانک", "صندوق، چک، اقساط و بودجه", "bank"],
+      ["reports", "گزارش‌ها", "سود و زیان، تراز، دفاتر و کنترل", "chart"],
+      ["assistant", "دستیار هوشمند", "به فارسی بپرسید یا ثبت کنید", "ai"]
+    ];
+    function vHome() {
+      const d = D(S);
+      const t = today();
+      const p = profit(d, t, t);
+      const al = alerts(S, d);
+      const sample = S.companies.find((c) => c.id === S.active)?.sample;
+      const stat = (lab, v, cls = "") => `<div class="stat"><div class="lab">${lab}</div><div class="val ${cls}">${M(v)}</div></div>`;
+      return `
+    ${sample ? '<div class="notice amber">داده نمونه — این اعداد واقعی نیستند و فقط برای آشنایی‌اند. از تنظیمات می‌توانید کل دادهٔ نمونه را حذف کنید.</div>' : ""}
+    <p class="muted" style="font-weight:700">${faLong(t)}</p>
+    <div class="hero" style="margin-top:8px">
+      <div class="lab">موجودی نقدی (صندوق و بانک)</div>
+      <div class="big">${fmt(cashOf(d))} <span style="font-size:14px;font-weight:700">${cur()}</span></div>
+      <div class="herorow">
+        <div><span class="lab">سود امروز</span><b>${fmt(p.net)} ${cur()}</b></div>
+      </div>
+    </div>
+    <div class="grid4" style="margin-top:10px">
+      ${stat("فروش امروز", salesOn(d, t, t), "pos")}
+      ${stat("هزینهٔ امروز", expenseOn(d, t, t))}
+      ${stat("مطالبات قابل دریافت", receivableOf(d), "pos")}
+      ${stat("بدهی سررسیدشده", dueDebts(d).sum, dueDebts(d).sum > 0 ? "neg" : "")}
+    </div>
+    ${al.length ? `<button class="card" data-act="go" data-arg="reports|هشدارها و اتوماسیون" style="width:100%;margin-top:10px;text-align:right;display:flex;gap:10px;align-items:center">
+      <span class="iconbtn" style="background:#fdf2e0;color:var(--amber)">${icon("bell")}</span>
+      <span><b>${fmt(al.length)} هشدار</b><br><span class="muted">${esc(al[0]?.text)}</span></span></button>` : ""}
+    ${!d.txs.length ? `<div class="card sec"><h2>شروع در سه قدم</h2>
+      <div class="steps" style="margin:12px 0">
+        <div class="step"><i>۱</i><div><b>موجودی اولیه را ثبت کنید</b><div class="muted">پولی که الان در صندوق و بانک دارید.</div></div></div>
+        <div class="step"><i>۲</i><div><b>کالا و مشتری بسازید</b><div class="muted">یا مستقیم هزینه و فروش نقدی ثبت کنید.</div></div></div>
+        <div class="step"><i>۳</i><div><b>فروش بزنید</b><div class="muted">انبار، حساب مشتری، صندوق و سند حسابداری خودکار و هماهنگ به‌روز می‌شوند.</div></div></div>
+      </div>
+      <div class="row"><button class="btn" data-act="go" data-arg="record|موجودی اولیه">ثبت موجودی اولیه</button>
+      <button class="btn ghost" data-act="sample">دیدن داده نمونه</button></div></div>` : ""}
+    <div class="tiles sec">${SECTIONS.map(([v, title, sub, ic]) => `
+      <button class="tile" data-act="go" data-arg="${v}"><span class="ic">${icon(ic ?? "")}</span><b>${title}</b><span>${sub}</span></button>`).join("")}
+    </div>
+    ${d.txs.length ? `<div class="sec"><div class="spread"><h2>آخرین عملیات</h2><button class="btn ghost sm" data-act="go" data-arg="reports|تاریخچهٔ عملیات">همه</button></div>
+      <div style="margin-top:10px">${txList(d, d.txs, 4)}</div></div>` : ""}`;
+    }
+    function draft(kind) {
+      return ui.drafts[kind] ??= { items: [{ pid: "", qty: 1, price: 0 }] };
+    }
+    function syncDraft(kind) {
+      const rows = root.querySelectorAll(`[data-items="${kind}"] [data-row]`);
+      if (rows.length)
+        draft(kind).items = Array.from(rows).map((r) => ({
+          pid: r.querySelector("[data-f=pid]")?.value ?? "",
+          qty: num(r.querySelector("[data-f=qty]")?.value),
+          price: num(r.querySelector("[data-f=price]")?.value)
+        }));
+      return draft(kind).items;
+    }
+    function invoiceForm(kind, o) {
+      const d = D(S);
+      if (!d.products.length)
+        return `<div class="card empty">اول در بخش «کالا و انبار» یک کالا بسازید.<br><br><button class="btn" data-act="go" data-arg="stock">ساخت کالا</button></div>`;
+      const items = draft(kind).items;
+      const priceOf = (pid) => {
+        const p = d.products.find((x) => x.id === pid);
+        return p ? o.buyPrice ? p.buy : p.sell : 0;
+      };
+      const sub = items.reduce((a, i) => a + (i.qty || 0) * (i.price || priceOf(i.pid)), 0);
+      return `<form data-form="${kind}" class="form narrow">
+      <div class="f2">${dateInp()}${sel("warehouseId", "انبار", d.warehouses.map((w) => [w.id, w.name]))}</div>
+      ${partnerSel(d, o.kinds, o.partnerLabel, true)}
+      <div class="row"><div style="flex:1"><input data-barcode="${kind}" aria-label="بارکد کالا" placeholder="بارکد را اسکن یا تایپ کنید" inputmode="numeric"></div>
+        <button type="button" class="btn ghost" data-act="barcode" data-arg="${kind}">افزودن با بارکد</button></div>
+      <div data-items="${kind}" class="form">${items.map((i, ix) => `
+        <div class="card" data-row style="padding:12px">
+          <label>کالای ${fmt(ix + 1)}</label>
+          <select data-f="pid" aria-label="کالای ${fmt(ix + 1)}" data-change="item" data-kind="${kind}">
+            <option value="">— انتخاب کالا —</option>
+            ${d.products.map((p) => `<option value="${p.id}" ${p.id === i.pid ? "selected" : ""}>${esc(p.name)} · موجودی ${fmt(stockOf(d, p.id))} ${esc(p.unit || "")}</option>`).join("")}
+          </select>
+          <div class="f2" style="margin-top:9px">
+            <div><label>تعداد</label><input data-f="qty" aria-label="تعداد کالای ${fmt(ix + 1)}" inputmode="decimal" value="${i.qty || 1}"></div>
+            <div><label>قیمت واحد (${cur()})</label><input data-f="price" aria-label="قیمت کالای ${fmt(ix + 1)}" inputmode="numeric" value="${i.price || priceOf(i.pid) || ""}"></div>
+          </div>
+          ${items.length > 1 ? `<button type="button" class="btn danger sm" style="margin-top:8px" data-act="delItem" data-arg="${kind}|${ix}">حذف این ردیف</button>` : ""}
+        </div>`).join("")}</div>
+      <button type="button" class="btn plain" data-act="addItem" data-arg="${kind}">+ کالای دیگر</button>
+      <div class="f2">
+        ${sel("pay", o.payLabel ?? "نوع تسویه", [["نقدی", "نقدی"], ["اعتباری", "اعتباری (نسیه)"]])}
+        ${accSel(d)}
+      </div>
+      <div class="f2">
+        ${o.noDiscount ? "" : inp("discount", `تخفیف (${cur()})`, { num: true, value: 0 })}
+        ${inp("vatRate", "ارزش افزوده (٪)", { num: true, value: S.settings.vat })}
+      </div>
+      <div class="f2">${inp("due", "سررسید (اگر اعتباری است)", { type: "date" })}${inp("desc", "توضیح (اختیاری)")}</div>
+      ${kind === "purchase" ? inp("expiry", "تاریخ انقضای این محموله (اختیاری)", { type: "date" }) : ""}
+      <div class="card spread"><span class="muted">جمع اقلام پیش از تخفیف و مالیات</span><b>${M(sub)}</b></div>
+      <button class="btn full" type="submit">${o.submit}</button>
+      <p class="muted">با ثبت، موجودی انبار، حساب طرف حساب، صندوق یا بانک و سند حسابداری متوازن هم‌زمان به‌روز می‌شوند.</p>
+    </form>`;
+    }
+    function vRecord() {
+      const d = D(S);
+      const list = ["هزینهٔ سریع", "دریافت و پرداخت", "فروش نقدی و درآمد", "جملهٔ فارسی", "عکس یا PDF سند", "موجودی اولیه", ...S.settings.mode === "pro" ? ["سند دستی"] : []];
+      const tab = list.includes(ui.tab) ? ui.tab : list[0];
+      let body = "";
+      if (tab === "هزینهٔ سریع")
+        body = `<form data-form="expense" class="form narrow">
+      ${inp("amount", `مبلغ هزینه (${cur()})`, { num: true, required: true, ph: "مثلاً ۵۰۰۰۰۰" })}
+      ${sel("category", "بابت چه؟", EXPENSE_CATS.map((c) => [c[1], c[1]]), "سایر هزینه‌ها")}
+      <div class="f2">${dateInp()}${accSel(d, "accountId", "از کجا پرداخت شد؟")}</div>
+      ${inp("desc", "توضیح (اختیاری)")}
+      <button class="btn full">ثبت هزینه</button></form>`;
+      else if (tab === "دریافت و پرداخت")
+        body = `<div class="cols">
+      <form data-form="receipt" class="form card"><h3>دریافت از مشتری</h3>
+        ${partnerSel(d, ["مشتری", "هر دو"], "مشتری")}${inp("amount", `مبلغ (${cur()})`, { num: true, required: true })}
+        <div class="f2">${dateInp()}${accSel(d)}</div><button class="btn full">ثبت دریافت</button></form>
+      <form data-form="payment" class="form card"><h3>پرداخت به تأمین‌کننده</h3>
+        ${partnerSel(d, ["تأمین‌کننده", "هر دو"], "تأمین‌کننده")}${inp("amount", `مبلغ (${cur()})`, { num: true, required: true })}
+        <div class="f2">${dateInp()}${accSel(d)}</div><button class="btn full">ثبت پرداخت</button></form></div>
+      ${!d.partners.length ? '<div class="notice info">هنوز مشتری یا تأمین‌کننده‌ای نساخته‌اید؛ از بخش «مشتریان و تأمین‌کنندگان» شروع کنید.</div>' : ""}`;
+      else if (tab === "فروش نقدی و درآمد")
+        body = `<div class="cols">
+      <form data-form="quickSale" class="form card"><h3>فروش نقدی بدون کالا</h3>
+        ${inp("amount", `مبلغ (${cur()})`, { num: true, required: true })}<div class="f2">${dateInp()}${accSel(d)}</div>
+        ${inp("desc", "توضیح")}<button class="btn full">ثبت فروش</button>
+        <p class="muted">برای فروش کالای انبار از بخش «فروش» فاکتور بزنید.</p></form>
+      <form data-form="income" class="form card"><h3>سایر درآمدها</h3>
+        ${inp("amount", `مبلغ (${cur()})`, { num: true, required: true })}<div class="f2">${dateInp()}${accSel(d)}</div>
+        ${inp("desc", "توضیح")}<button class="btn full">ثبت درآمد</button></form></div>`;
+      else if (tab === "جملهٔ فارسی")
+        body = `<div class="card form narrow">
+      <p>عملیات را همان‌طور که می‌گویید بنویسید؛ قبل از ثبت نهایی از شما تأیید گرفته می‌شود.</p>
+      <div class="chips">${["هزینهٔ اجاره ۵ میلیون تومان ثبت کن", "فروش نقدی ۲ میلیون تومان ثبت کن", "هزینهٔ بنزین ۴۰۰ هزار تومان ثبت کن"].map((c) => `<button data-act="askChip" data-arg="${esc(c)}">${c}</button>`).join("")}</div>
+      <button class="btn" data-act="go" data-arg="assistant">رفتن به دستیار هوشمند</button></div>`;
+      else if (tab === "عکس یا PDF سند")
+        body = docView(d);
+      else if (tab === "موجودی اولیه")
+        body = `<form data-form="capital" class="form narrow">
+      <p class="muted">پولی که همین حالا در صندوق یا بانک دارید، یا آوردهٔ تازهٔ صاحب کسب‌وکار. سند آن «سرمایه» است.</p>
+      ${inp("amount", `مبلغ (${cur()})`, { num: true, required: true })}
+      <div class="f2">${dateInp()}${accSel(d)}</div>${inp("desc", "توضیح (اختیاری)")}
+      <button class="btn full">ثبت موجودی اولیه</button></form>`;
+      else
+        body = `<form data-form="manual" class="form narrow">
+      <p class="muted">سند حسابداری دستی با کدینگ کل و معین. جمع بدهکار و بستانکار باید برابر باشد، وگرنه ثبت نمی‌شود.</p>
+      <div class="f2">${dateInp()}${inp("desc", "شرح سند", { required: true })}</div>
+      ${[0, 1, 2, 3].map((i) => `<div class="card" style="padding:12px" data-manual>
+        ${sel(`code${i}`, `حساب ردیف ${fmt(i + 1)}`, [["", "—"], ...Object.entries(ACC).map(([c, n]) => [c, `${c} ${n}`])])}
+        <div class="f2" style="margin-top:8px">${inp(`debit${i}`, "بدهکار", { num: true })}${inp(`credit${i}`, "بستانکار", { num: true })}</div></div>`).join("")}
+      <button class="btn full">ثبت سند متوازن</button></form>`;
+      return head("ثبت عملیات", "کارهای روزمره با کمترین فرم. اصطلاح حسابداری لازم نیست؛ سند پشت صحنه ساخته می‌شود.") + notice() + tabs(list, tab) + body;
+    }
+    function docView(d) {
+      const doc = ui.doc;
+      return `<div class="form narrow">
+      <div class="card form">
+        <h3>عکس یا PDF فاکتور و رسید</h3>
+        <p class="muted">${adapter.extract ? "عکس فاکتور (JPG یا PNG) را بفرستید تا اطلاعاتش خوانده شود؛ هیچ چیز بدون بررسی و تأیید شما ثبت نمی‌شود. PDF را می‌توانید ضمیمه کنید و اطلاعاتش را در فرم سریع وارد کنید." : "در فایل آفلاین سرویس خواندن تصویر (OCR) وجود ندارد و چیزی جعل نمی‌شود: عکس یا PDF را اینجا ببینید و اطلاعاتش را در فرم سریع زیر وارد کنید. در نسخهٔ وب، خواندن عکس فاکتور فعال است."}</p>
+        <input type="file" accept="image/*,application/pdf" data-file="doc" aria-label="انتخاب عکس یا PDF سند">
+        ${doc?.url ? `<img class="doc" src="${doc.url}" alt="پیش‌نمایش سند بارگذاری‌شده">` : ""}
+        ${doc ? `<p class="muted">${esc(doc.name)} · ${esc(doc.kind)}</p>` : ""}
+        ${doc?.image && adapter.extract ? `<button class="btn" data-act="extractDoc" ${ui.docBusy ? "disabled" : ""}>${ui.docBusy ? "در حال خواندن سند…" : "خواندن اطلاعات سند"}</button>` : ""}
+        ${doc?.found ? `<div class="notice info">خوانده شد: ${esc(doc.found.summary || "")}<br>مقادیر زیر را با خود سند چک و اگر لازم است اصلاح کنید.</div>` : ""}
+      </div>
+      <form data-form="docExpense" class="card form">
+        <h3>بررسی و ثبت</h3>
+        ${inp("seller", "فروشنده یا صادرکننده", { value: doc?.found?.seller ?? "" })}
+        <div class="f2">${inp("amount", `جمع کل (${cur()})`, { num: true, value: doc?.found?.total ?? "", required: true })}
+        ${dateInp("date", "تاریخ سند", doc?.found?.date || today())}</div>
+        ${sel("category", "نوع هزینه", EXPENSE_CATS.map((c) => [c[1], c[1]]), "سایر هزینه‌ها")}
+        ${accSel(d, "accountId", "از کجا پرداخت شد؟")}
+        ${inp("desc", "شرح اقلام", { value: doc?.found?.items ?? "" })}
+        <button class="btn full">تأیید و ثبت سند حسابداری</button>
+        <p class="muted">اگر این فاکتور خرید کالا است، از بخش «خرید و هزینه» فاکتور خرید بزنید تا انبار هم شارژ شود.</p>
+      </form>
+      ${d.docs.length ? `<div class="card"><h3>اسناد ثبت‌شده</h3>${d.docs.slice(0, 8).map((x) => `<p class="muted">${esc(x.name)} · ${faDate(x.date)} · سند ${fmt(x.journalNo)}</p>`).join("")}</div>` : ""}
+    </div>`;
+    }
+    function vSales() {
+      const d = D(S);
+      const list = ["فاکتور فروش تازه", "فاکتورها", "مرجوعی فروش"];
+      const tab = list.includes(ui.tab) ? ui.tab : list[0];
+      const body = tab === "فاکتورها" ? txList(d, d.txs.filter((t) => ["فروش", "فروش سریع", "مرجوعی فروش", "دریافت"].includes(t.type)), 50) : tab === "مرجوعی فروش" ? invoiceForm("returnSale", { kinds: ["مشتری", "هر دو"], partnerLabel: "مشتری", submit: "ثبت مرجوعی فروش", noDiscount: true, payLabel: "برگشت پول" }) : invoiceForm("sale", { kinds: ["مشتری", "هر دو"], partnerLabel: "مشتری (برای فروش نقدی اختیاری)", submit: "ثبت فاکتور فروش" });
+      return head("فروش", "نقدی یا اعتباری، با تخفیف و ارزش افزوده. سقف اعتبار مشتری و موجودی انبار قبل از ثبت کنترل می‌شود.") + notice() + tabs(list, tab) + body;
+    }
+    function vPurchases() {
+      const d = D(S);
+      const list = ["فاکتور خرید تازه", "هزینه", "خریدها و هزینه‌ها", "مرجوعی خرید"];
+      const tab = list.includes(ui.tab) ? ui.tab : list[0];
+      let body = "";
+      if (tab === "خریدها و هزینه‌ها")
+        body = txList(d, d.txs.filter((t) => ["خرید", "هزینه", "مرجوعی خرید", "پرداخت"].includes(t.type)), 50);
+      else if (tab === "مرجوعی خرید")
+        body = invoiceForm("returnPurchase", { kinds: ["تأمین‌کننده", "هر دو"], partnerLabel: "تأمین‌کننده", submit: "ثبت مرجوعی خرید", noDiscount: true, buyPrice: true });
+      else if (tab === "هزینه")
+        body = `<form data-form="expense" class="form narrow">
+      ${inp("amount", `مبلغ (${cur()})`, { num: true, required: true })}
+      ${sel("category", "بابت چه؟", EXPENSE_CATS.map((c) => [c[1], c[1]]), "سایر هزینه‌ها")}
+      <div class="f2">${dateInp()}${accSel(d)}</div>${inp("desc", "توضیح")}
+      <button class="btn full">ثبت هزینه</button></form>`;
+      else
+        body = invoiceForm("purchase", { kinds: ["تأمین‌کننده", "هر دو"], partnerLabel: "تأمین‌کننده (برای خرید نقدی اختیاری)", submit: "ثبت فاکتور خرید", buyPrice: true });
+      return head("خرید و هزینه", "خرید اعتباری بدهی تأمین‌کننده را می‌سازد و بهای میانگین کالا را به‌روز می‌کند.") + notice() + tabs(list, tab) + body;
+    }
+    function vStock() {
+      const d = D(S);
+      const list = ["کالاها", "کالای تازه", "انبارها", "ضایعات و انبارگردانی", "سود و فروش کالا"];
+      const tab = list.includes(ui.tab) ? ui.tab : list[0];
+      let body = "";
+      if (tab === "کالای تازه")
+        body = `<form data-form="product" class="form narrow">
+      ${inp("name", "نام کالا", { required: true })}
+      <div class="f2">${inp("cat", "دسته‌بندی")}${inp("code", "بارکد", { num: true })}</div>
+      <div class="f2">${inp("unit", "واحد", { value: "عدد" })}${inp("min", "موجودی حداقل (هشدار)", { num: true, value: 0 })}</div>
+      <div class="f2">${inp("buy", `قیمت خرید (${cur()})`, { num: true })}${inp("sell", `قیمت فروش (${cur()})`, { num: true })}</div>
+      <div class="f2">${inp("opening", "موجودی فعلی انبار", { num: true, value: 0 })}${sel("warehouseId", "انبار", d.warehouses.map((w) => [w.id, w.name]))}</div>
+      ${inp("expiry", "تاریخ انقضا (اختیاری)", { type: "date" })}
+      <button class="btn full">ساخت کالا</button>
+      <p class="muted">اگر موجودی فعلی بدهید، سند موجودی اولیهٔ انبار در برابر سرمایه ثبت می‌شود تا دفاتر با انبار یکی بمانند.</p></form>`;
+      else if (tab === "انبارها")
+        body = `<div class="form narrow">
+      <div class="list">${d.warehouses.map((w) => `<div class="item spread"><b>${esc(w.name)}</b>
+        <span class="muted">${fmt(d.products.reduce((a, p) => a + stockOf(d, p.id, w.id), 0))} قلم موجودی · ارزش ${M(d.products.reduce((a, p) => a + stockOf(d, p.id, w.id) * (p.avg || 0), 0))}</span></div>`).join("")}</div>
+      <form data-form="warehouse" class="card form"><h3>انبار تازه</h3>${inp("name", "نام انبار", { required: true })}<button class="btn">ساخت انبار</button></form>
+      <form data-form="stockTransfer" class="card form"><h3>انتقال بین انبارها</h3>
+        ${sel("pid", "کالا", d.products.map((p) => [p.id, p.name]))}
+        <div class="f2">${sel("fromId", "از انبار", d.warehouses.map((w) => [w.id, w.name]))}${sel("toId", "به انبار", d.warehouses.map((w) => [w.id, w.name]))}</div>
+        ${inp("qty", "تعداد", { num: true, required: true })}<button class="btn">ثبت انتقال</button></form></div>`;
+      else if (tab === "ضایعات و انبارگردانی")
+        body = `<div class="cols">
+      <form data-form="waste" class="card form"><h3>ضایعات</h3>
+        ${sel("pid", "کالا", d.products.map((p) => [p.id, `${p.name} · موجودی ${fmt(stockOf(d, p.id))}`]))}
+        <div class="f2">${sel("warehouseId", "انبار", d.warehouses.map((w) => [w.id, w.name]))}${inp("qty", "تعداد", { num: true, required: true })}</div>
+        ${dateInp()}${inp("desc", "علت (اختیاری)")}<button class="btn full">ثبت ضایعات</button></form>
+      <form data-form="stockCount" class="card form"><h3>انبارگردانی</h3>
+        <p class="muted">تعداد واقعی شمرده‌شده را بدهید؛ کسری یا اضافات با سند اصلاحی ثبت می‌شود.</p>
+        ${sel("pid", "کالا", d.products.map((p) => [p.id, `${p.name} · دفتر ${fmt(stockOf(d, p.id))}`]))}
+        <div class="f2">${sel("warehouseId", "انبار", d.warehouses.map((w) => [w.id, w.name]))}${inp("counted", "تعداد شمرده‌شده", { num: true, required: true })}</div>
+        ${dateInp()}<button class="btn full">ثبت نتیجهٔ شمارش</button></form></div>`;
+      else if (tab === "سود و فروش کالا") {
+        const st = productStats(d);
+        body = table(["کالا", "فروش (تعداد)", "مبلغ فروش", "بهای تمام‌شده", "سود کالا", "موجودی"], st.map((x) => [esc(x.p.name), fmt(x.qty), fmt(x.rev), fmt(x.cost), `<b class="${x.profit >= 0 ? "pos" : "neg"}">${fmt(x.profit)}</b>`, fmt(x.stock)]), ["جمع", "", fmt(st.reduce((a, x) => a + x.rev, 0)), fmt(st.reduce((a, x) => a + x.cost, 0)), fmt(st.reduce((a, x) => a + x.profit, 0)), ""]);
+      } else {
+        const al = alerts(S, d).filter((a) => ["موجودی کم", "انقضا"].includes(a.kind));
+        body = `${al.length ? `<div class="notice amber">${al.map((a) => esc(a.text)).join("<br>")}</div>` : ""}
+      <div class="list">${d.products.map((p) => {
+          const q = stockOf(d, p.id);
+          return `<div class="item">
+        <div class="spread"><b>${esc(p.name)}</b><b class="${p.min > 0 && q <= p.min ? "neg" : ""}">${fmt(q)} ${esc(p.unit || "")}</b></div>
+        <p class="muted">${esc(p.cat || "بدون دسته")}${p.code ? ` · بارکد ${esc(p.code)}` : ""} · بهای میانگین ${M(p.avg || p.buy || 0)} · فروش ${M(p.sell)}${p.expiry ? ` · انقضا ${faDate(p.expiry)}` : ""}</p>
+        <p class="muted">${d.warehouses.map((w) => `${esc(w.name)}: ${fmt(stockOf(d, p.id, w.id))}`).join(" · ")}</p>
+        <details><summary class="muted" style="cursor:pointer;font-weight:800;padding:6px 0">ویرایش قیمت و حداقل موجودی</summary>
+          <form data-form="productEdit" class="form" style="margin-top:8px"><input type="hidden" name="id" value="${p.id}">
+            <div class="f2">${inp("sell", `قیمت فروش (${cur()})`, { num: true, value: p.sell })}${inp("min", "موجودی حداقل", { num: true, value: p.min })}</div>
+            <div class="f2">${inp("code", "بارکد", { value: p.code })}${inp("expiry", "انقضا", { type: "date", value: p.expiry })}</div>
+            <button class="btn ghost sm">ذخیرهٔ ویرایش</button></form></details></div>`;
+        }).join("") || '<div class="card empty">هنوز کالایی نیست. از «کالای تازه» شروع کنید.</div>'}</div>
+      <div class="card sec spread"><span>ارزش کل انبار با بهای میانگین</span><b>${M(d.products.reduce((a, p) => a + stockOf(d, p.id) * (p.avg || p.buy || 0), 0))}</b></div>`;
+      }
+      return head("کالا و انبار", "چند انبار، بارکد، بهای میانگین، هشدار کمبود و انقضا، ضایعات و انبارگردانی.") + notice() + tabs(list, tab) + body;
+    }
+    function vPeople() {
+      const d = D(S);
+      const list = ["پرونده‌ها", "پروندهٔ تازه", "کارکنان و حقوق", "فیش‌های حقوقی"];
+      const tab = list.includes(ui.tab) ? ui.tab : list[0];
+      let body = "";
+      if (tab === "پروندهٔ تازه")
+        body = `<form data-form="partner" class="form narrow">
+      ${inp("name", "نام شخص یا شرکت", { required: true })}
+      <div class="f2">${sel("kind", "نوع", [["مشتری", "مشتری"], ["تأمین‌کننده", "تأمین‌کننده"], ["هر دو", "هر دو"]])}${inp("phone", "تلفن")}</div>
+      ${inp("limit", `سقف اعتبار مشتری (${cur()}، صفر یعنی بدون سقف)`, { num: true, value: 0 })}
+      ${inp("note", "یادداشت")}<button class="btn full">ساخت پرونده</button></form>`;
+      else if (tab === "کارکنان و حقوق")
+        body = `<div class="cols">
+      <div class="form">
+        <form data-form="employee" class="card form"><h3>کارمند تازه</h3>
+          ${inp("name", "نام و نام خانوادگی", { required: true })}
+          <div class="f2">${inp("role", "سمت")}${inp("base", `حقوق پایه (${cur()})`, { num: true })}</div>
+          ${inp("phone", "تلفن")}<button class="btn">ساخت کارمند</button></form>
+        <div class="list">${d.employees.map((e) => `<div class="item spread"><div><b>${esc(e.name)}</b><div class="muted">${esc(e.role || "")}</div></div><b>${M(e.base)}</b></div>`).join("") || '<div class="card empty">کارمندی ثبت نشده است.</div>'}</div>
+      </div>
+      <form data-form="payroll" class="card form"><h3>صدور فیش حقوقی</h3>
+        ${sel("empId", "کارمند", d.employees.map((e) => [e.id, e.name]))}
+        <div class="f2">${inp("period", "دوره (مثلاً آذر ۱۴۰۵)")}${dateInp()}</div>
+        <div class="f2">${inp("base", "حقوق پایه", { num: true, value: d.employees[0]?.base ?? "" })}${inp("overtime", "اضافه‌کاری", { num: true, value: 0 })}</div>
+        <div class="f2">${inp("bonus", "پاداش", { num: true, value: 0 })}${inp("commission", "پورسانت", { num: true, value: 0 })}</div>
+        <div class="f2">${inp("advance", "مساعده", { num: true, value: 0 })}${inp("loanCut", "قسط وام کارمند", { num: true, value: 0 })}</div>
+        <div class="f2">${inp("absence", "غیبت و مرخصی بدون حقوق", { num: true, value: 0 })}${inp("deductions", "سایر کسورات", { num: true, value: 0 })}</div>
+        <p class="muted">بیمهٔ سهم کارمند ${fmt(S.settings.ins)}٪ و مالیات حقوق ${fmt(S.settings.tax)}٪ است و در تنظیمات قابل تغییر است؛ قوانین روز را خودتان وارد کنید.</p>
+        <button class="btn full">صدور فیش و سند حقوق</button></form></div>`;
+      else if (tab === "فیش‌های حقوقی")
+        body = `<div class="list">${[...d.payrolls].reverse().map((p) => {
+          const e = d.employees.find((x) => x.id === p.empId);
+          return `<div class="item"><div class="spread"><b>${esc(e?.name ?? "")} — ${esc(p.period || faDate(p.date))}</b>
+        <span class="pill ${p.paid ? "g" : "a"}">${p.paid ? "پرداخت‌شده" : "در انتظار پرداخت"}</span></div>
+        ${table(["شرح", "مبلغ"], [
+            ["حقوق پایه", fmt(p.base)],
+            ["اضافه‌کاری", fmt(p.overtime)],
+            ["پاداش و پورسانت", fmt(p.bonus + p.commission)],
+            ["جمع ناخالص", `<b>${fmt(p.gross)}</b>`],
+            ["بیمه", fmt(-p.ins)],
+            ["مالیات", fmt(-p.tax)],
+            ["مساعده، وام، غیبت و کسورات", fmt(-(p.advance + p.loanCut + p.absence + p.deductions))]
+          ], ["خالص پرداختی", fmt(p.net) + " " + cur()])}
+        ${p.paid ? "" : `<form data-form="payPayroll" class="row" style="margin-top:10px"><input type="hidden" name="payrollId" value="${p.id}">
+          <div style="flex:1">${accSel(d)}</div><input type="hidden" name="date" value="${today()}">
+          <button class="btn">پرداخت حقوق</button></form>`}
+        <p class="muted">سند ${fmt(p.journalNo)}</p></div>`;
+        }).join("") || '<div class="card empty">فیشی صادر نشده است.</div>'}</div>`;
+      else if (ui.partnerId && d.partners.some((p) => p.id === ui.partnerId)) {
+        const p = d.partners.find((x) => x.id === ui.partnerId);
+        body = `<button class="back" data-act="partner" data-arg="">${icon("back")} همهٔ پرونده‌ها</button>
+        <div class="card"><div class="spread"><h2>${esc(p.name)}</h2><span class="pill">${esc(p.kind)}</span></div>
+        <p class="muted">${esc(p.phone || "")} ${esc(p.note || "")}${p.limit ? ` · سقف اعتبار ${M(p.limit)}` : ""}</p>
+        <div class="grid2" style="margin-top:10px">
+          <div class="stat"><div class="lab">بدهی او به شما</div><div class="val pos">${M(receivableOf(d, p.id))}</div></div>
+          <div class="stat"><div class="lab">بدهی شما به او</div><div class="val">${M(payableOf(d, p.id))}</div></div>
+        </div></div>
+        <h3 class="sec">گردش حساب</h3><div style="margin-top:9px">${txList(d, d.txs.filter((t) => t.partnerId === p.id), 60)}</div>`;
+      } else
+        body = `<div class="list">${d.partners.map((p) => {
+          const r = receivableOf(d, p.id), pay = payableOf(d, p.id);
+          return `<button class="item" data-act="partner" data-arg="${p.id}" style="text-align:right;width:100%">
+        <div class="spread"><b>${esc(p.name)}</b><span class="pill">${esc(p.kind)}</span></div>
+        <p class="muted">${r ? `بدهکار به شما: <b class="pos">${M(r)}</b> ` : ""}${pay ? `طلبکار از شما: <b>${M(pay)}</b>` : ""}${!r && !pay ? "حساب تسویه است" : ""}${p.limit ? ` · سقف اعتبار ${fmt(p.limit)}` : ""}</p>
+        ${p.limit > 0 && r > p.limit * 0.85 ? '<span class="pill a">نزدیک سقف اعتبار</span>' : ""}</button>`;
+        }).join("") || '<div class="card empty">پرونده‌ای نیست. مشتری یا تأمین‌کنندهٔ تازه بسازید.</div>'}</div>`;
+      return head("مشتریان و تأمین‌کنندگان", "پرونده، سقف اعتبار، بدهی و سررسید؛ کارکنان و فیش حقوقی هم همین‌جاست.") + notice() + tabs(list, tab) + body;
+    }
+    function vMoney() {
+      const d = D(S);
+      const list = ["صندوق و بانک", "چک‌ها", "مغایرت بانکی و صندوق", "اقساط و تسهیلات", "بودجه و سربه‌سر"];
+      const tab = list.includes(ui.tab) ? ui.tab : list[0];
+      let body = "";
+      if (tab === "چک‌ها")
+        body = `<div class="form">
+      <div class="cols">
+        <form data-form="checkIn" class="card form"><h3>چک دریافتی از مشتری</h3>
+          ${partnerSel(d, ["مشتری", "هر دو"], "مشتری")}
+          <div class="f2">${inp("amount", `مبلغ (${cur()})`, { num: true, required: true })}${inp("no", "شمارهٔ چک")}</div>
+          <div class="f2">${dateInp()}${inp("due", "سررسید", { type: "date", required: true })}</div>
+          <button class="btn full">ثبت چک دریافتی</button></form>
+        <form data-form="checkOut" class="card form"><h3>چک پرداختی به تأمین‌کننده</h3>
+          ${partnerSel(d, ["تأمین‌کننده", "هر دو"], "تأمین‌کننده")}
+          <div class="f2">${inp("amount", `مبلغ (${cur()})`, { num: true, required: true })}${inp("no", "شمارهٔ چک")}</div>
+          <div class="f2">${dateInp()}${inp("due", "سررسید", { type: "date", required: true })}</div>
+          ${accSel(d, "accountId", "حساب بانکی چک")}<button class="btn full">ثبت چک پرداختی</button></form>
+      </div>
+      <div class="list">${[...d.checks].sort((a, b) => a.due.localeCompare(b.due)).map((c) => `
+        <div class="item"><div class="spread"><b>چک ${c.kind} ${esc(c.no)} — ${esc(partnerName(d, c.partnerId))}</b><b>${M(c.amount)}</b></div>
+        <div class="row" style="margin-top:5px"><span class="pill ${c.status === "وصول‌شده" ? "g" : c.status === "برگشتی" ? "r" : c.due <= today() ? "a" : ""}">${c.status}</span>
+        <span class="muted">سررسید ${faDate(c.due)}</span>
+        ${c.status === "در جریان" ? `<button class="btn sm" data-act="checkSettle" data-arg="${c.id}|وصول">${c.kind === "دریافتی" ? "وصول شد" : "پاس شد"}</button>
+          <button class="btn danger sm" data-act="checkSettle" data-arg="${c.id}|برگشت">برگشت خورد</button>` : ""}</div></div>`).join("") || '<div class="card empty">چکی ثبت نشده است.</div>'}</div></div>`;
+      else if (tab === "مغایرت بانکی و صندوق") {
+        const rec = ui.recon;
+        body = `<div class="cols">
+        <form data-form="recon" class="card form"><h3>مغایرت‌گیری بانکی</h3>
+          <p class="muted">ماندهٔ صورت‌حساب بانک را بدهید تا با دفتر و چک‌های در جریان مقایسه شود.</p>
+          ${accSel(d, "accountId", "حساب")}${inp("statement", `ماندهٔ صورت‌حساب (${cur()})`, { num: true, required: true })}
+          <button class="btn full">مقایسه کن</button>
+          ${rec ? `<div class="notice ${Math.abs(rec.diff) < 1 ? "ok" : "amber"}">
+            دفتر شما ${fmt(rec.book)} · صورت‌حساب ${fmt(rec.statement)} · اختلاف ${fmt(rec.diff)} ${cur()}<br>
+            چک‌های پرداختی در جریان ${fmt(rec.outOpen)} و دریافتی در جریان ${fmt(rec.inOpen)} ${cur()}.
+            ${Math.abs(rec.diff) < 1 ? "حساب با بانک یکی است." : "اختلاف معمولاً از چک‌های پاس‌نشده، کارمزد یا ثبت‌نشده‌هاست؛ اول آن‌ها را چک کنید، بعد اگر لازم بود سند اصلاحی بزنید."}</div>` : ""}
+        </form>
+        <form data-form="cashCount" class="card form"><h3>شمارش صندوق</h3>
+          <p class="muted">پول واقعی صندوق را بشمارید؛ کسری یا اضافی با سند اصلاحی و سابقه ثبت می‌شود.</p>
+          ${accSel(d)}${inp("counted", `موجودی شمرده‌شده (${cur()})`, { num: true, required: true })}${dateInp()}
+          <button class="btn full">ثبت نتیجهٔ شمارش</button></form></div>`;
+      } else if (tab === "اقساط و تسهیلات")
+        body = `<div class="form">
+      <form data-form="loan" class="card form narrow"><h3>تسهیلات یا بدهی اقساطی تازه</h3>
+        ${inp("name", "نام (مثلاً وام بانک ملت)", { required: true })}
+        <div class="f2">${inp("amount", `اصل مبلغ (${cur()})`, { num: true, required: true })}${inp("interest", "جمع بهره و کارمزد", { num: true, value: 0 })}</div>
+        <div class="f2">${inp("count", "تعداد اقساط", { num: true, value: 12 })}${dateInp("date", "تاریخ دریافت")}</div>
+        ${accSel(d, "accountId", "به کدام حساب واریز شد؟")}<button class="btn full">ثبت تسهیلات و جدول اقساط</button></form>
+      ${d.loans.map((ln) => `<div class="card"><div class="spread"><h3>${esc(ln.name)}</h3>
+        <span class="muted">ماندهٔ اصل ${M(ln.payments.filter((p) => !p.paid).reduce((a, p) => a + p.principal, 0))}</span></div>
+        <div class="list" style="margin-top:9px">${ln.payments.map((p) => `<div class="item spread">
+          <span>قسط ${fmt(p.n)} · ${faDate(p.due)} ${p.due <= today() && !p.paid ? '<span class="pill a">سررسیدشده</span>' : ""}</span>
+          <span class="row"><b>${M(p.principal + p.interest)}</b>
+          ${p.paid ? '<span class="pill g">پرداخت‌شده</span>' : `<button class="btn sm" data-act="payInst" data-arg="${ln.id}|${p.n}">پرداخت قسط</button>`}</span></div>`).join("")}</div></div>`).join("") || '<div class="card empty">تسهیلاتی ثبت نشده است.</div>'}</div>`;
+      else if (tab === "بودجه و سربه‌سر") {
+        const ms = faMonthStart(today());
+        const p = profit(d, ms, today());
+        const margin = p.rev > 0 ? (p.rev - p.cogs) / p.rev : 0;
+        body = `<div class="form narrow">
+        <div class="card"><h3>نقطهٔ سربه‌سر این ماه</h3>
+          ${margin > 0 ? `<p>با هزینه‌های ${M(p.exp)} و حاشیهٔ سود ناخالص ${fmt(margin * 100)}٪، فروش سربه‌سر <b>${M(p.exp / margin)}</b> است. فروش ثبت‌شدهٔ ماه ${M(p.rev)} و سود خالص ${M(p.net)} است.</p>` : '<p class="muted">اول فروش و بهای تمام‌شدهٔ این ماه باید ثبت شده باشد.</p>'}
+          <p class="muted">سرمایه در گردش: ${M(cashOf(d) + receivableOf(d) + codeBal(d, "1030") + codeBal(d, "1040") - payableOf(d) + codeBal(d, "2020"))} (نقد و مطالبات و انبار و چک دریافتی، منهای بدهی‌های جاری)</p></div>
+        <form data-form="budget" class="card form"><h3>بودجهٔ ماهانهٔ هزینه</h3>
+          <div class="f2">${sel("category", "دستهٔ هزینه", EXPENSE_CATS.map((c) => [c[1], c[1]]))}${inp("amount", `سقف ماه (${cur()})`, { num: true, required: true })}</div>
+          <button class="btn">ثبت بودجه</button></form>
+        ${d.budgets.length ? table(["دسته", "بودجهٔ ماه", "خرج این ماه", "مانده"], d.budgets.map((b) => {
+          const code = EXPENSE_CATS.find((c) => c[1] === b.category)?.[0] ?? "502009";
+          const spent = lineSum(d, (l) => l.code === code, ms, today()).bal;
+          return [esc(b.category), fmt(b.amount), fmt(spent), `<b class="${b.amount - spent < 0 ? "neg" : "pos"}">${fmt(b.amount - spent)}</b>`];
+        })) : '<div class="card empty">بودجه‌ای ثبت نشده است.</div>'}
+        <div class="card"><h3>سناریوی سادهٔ مالی</h3>
+          <form data-form="scenario" class="form" style="margin-top:8px">
+            <div class="f2">${inp("salesChange", "تغییر فروش (٪)", { num: true, value: 10 })}${inp("expChange", "تغییر هزینه‌ها (٪)", { num: true, value: 0 })}</div>
+            <button class="btn ghost">محاسبه بر پایهٔ این ماه</button></form>
+          ${ui.scenario ? `<div class="notice info">${esc(ui.scenario)}</div>` : ""}</div>
+      </div>`;
+      } else
+        body = `<div class="form">
+      <div class="grid2">${d.accounts.map((a) => `<div class="stat"><div class="lab">${esc(a.name)} · ${esc(a.kind)}${a.number ? " · " + esc(a.number) : ""}</div>
+        <div class="val ${cashOf(d, a.id) < 0 ? "neg" : ""}">${M(cashOf(d, a.id))}</div></div>`).join("")}</div>
+      <div class="cols">
+        <form data-form="account" class="card form"><h3>حساب تازه</h3>
+          ${inp("name", "نام (مثلاً بانک ملت شعبهٔ مرکزی)", { required: true })}
+          <div class="f2">${sel("kind", "نوع", [["بانک", "بانک"], ["صندوق", "صندوق"], ["تنخواه", "تنخواه"]])}${inp("number", "شمارهٔ حساب یا شبا")}</div>
+          <button class="btn">ساخت حساب</button></form>
+        <form data-form="transfer" class="card form"><h3>انتقال بین حساب‌ها</h3>
+          <div class="f2">${accSel(d, "accountId", "از")}${accSel(d, "toId", "به")}</div>
+          <div class="f2">${inp("amount", `مبلغ (${cur()})`, { num: true, required: true })}${dateInp()}</div>
+          <button class="btn">ثبت انتقال</button></form>
+      </div>
+      <h3>گردش نقدی اخیر</h3>${txList(d, d.txs.filter((t) => t.accountId), 15)}</div>`;
+      return head("حساب‌ها و بانک", "صندوق، تنخواه و بانک‌های متعدد، چک، مغایرت، اقساط، بودجه و سربه‌سر.") + notice() + tabs(list, tab) + body;
+    }
+    const SIMPLE_REPORTS = ["خلاصهٔ مدیریتی", "فروش و هزینه", "سود و زیان", "موجودی انبار", "بدهی‌ها و مطالبات", "جریان نقدی و پیش‌بینی", "هشدارها و اتوماسیون", "کنترل و ضدتقلب", "شعب و گزارش تجمیعی", "تاریخچهٔ عملیات"];
+    const PRO_REPORTS = ["تراز آزمایشی", "ترازنامه", "دفتر روزنامه", "دفتر کل و معین", "کدینگ حساب‌ها"];
+    function salesChart(d) {
+      const days = Array.from({ length: 7 }, (_, i) => addDays(today(), i - 6));
+      const vals = days.map((x) => Math.max(0, salesOn(d, x, x)));
+      const max = Math.max(...vals, 1);
+      const W = 640, H = 190, bw = 52, gap = (W - 40 - bw * 7) / 6;
+      return `<div class="card"><h3>فروش هفت روز اخیر (${cur()})</h3>
+    <svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto;direction:ltr" role="img" aria-label="نمودار فروش هفت روز اخیر">
+      <line x1="14" y1="${H - 34}" x2="${W - 10}" y2="${H - 34}" stroke="#c9d8ee" stroke-width="1.5"/>
+      ${vals.map((v, i) => {
+        const h = Math.round(v / max * (H - 74));
+        const x = 20 + i * (bw + gap);
+        const lab = new Intl.DateTimeFormat("fa-IR-u-ca-persian", { weekday: "short" }).format(new Date(`${days[i]}T12:00:00`));
+        return `<rect x="${x}" y="${H - 34 - h}" width="${bw}" height="${Math.max(h, v ? 3 : 0)}" rx="7" fill="${i === 6 ? "#0b4fae" : "#8fc0f5"}"/>
+        <text x="${x + bw / 2}" y="${H - 40 - h}" text-anchor="middle" font-size="11.5" font-weight="700" fill="#12233f">${v ? fmt(v) : "۰"}</text>
+        <text x="${x + bw / 2}" y="${H - 12}" text-anchor="middle" font-size="12" fill="#64748f">${lab}</text>`;
+      }).join("")}
+    </svg></div>`;
+    }
+    function buildReport(name) {
+      const d = D(S);
+      const { from, to } = ui;
+      const p = profit(d, from, to);
+      const R = (rows, html) => ({ name, rows, html });
+      if (name === "خلاصهٔ مدیریتی") {
+        const rows = [
+          ["شاخص", "مبلغ (" + cur() + ")"],
+          ["فروش خالص دوره", salesOn(d, from, to)],
+          ["بهای تمام‌شده", p.cogs],
+          ["سود ناخالص", p.gross],
+          ["هزینه‌ها", p.exp],
+          ["سود خالص دوره", p.net],
+          ["موجودی نقدی", cashOf(d)],
+          ["مطالبات", receivableOf(d)],
+          ["بدهی به تأمین‌کنندگان", payableOf(d)],
+          ["ارزش انبار (دفتر)", codeBal(d, "1030")],
+          ["چک دریافتی در جریان", codeBal(d, "1040")],
+          ["چک پرداختی در جریان", -codeBal(d, "2020")]
+        ];
+        const st = productStats(d).filter((x) => x.qty);
+        const topCust = d.partners.map((x) => ({ x, v: d.txs.filter((t) => !t.reversed && t.type === "فروش" && t.partnerId === x.id).reduce((a, t) => a + t.amount, 0) })).filter((x) => x.v).sort((a, b) => b.v - a.v).slice(0, 3);
+        return R(rows, `<div class="form">${salesChart(d)}
+        ${table(["شاخص", "مبلغ"], rows.slice(1).map((r) => [r[0], `<b>${M(r[1])}</b>`]))}
+        ${st.length ? `<div class="card"><h3>پرسودترین کالاها</h3>${st.slice(0, 3).map((x) => `<p>${esc(x.p.name)} — سود <b>${M(x.profit)}</b> از ${fmt(x.qty)} ${esc(x.p.unit || "")} فروش</p>`).join("")}</div>` : ""}
+        ${topCust.length ? `<div class="card"><h3>مشتریان برتر</h3>${topCust.map((x) => `<p>${esc(x.x.name)} — ${M(x.v)}</p>`).join("")}</div>` : ""}
+        <div class="card"><h3>مقایسه با دورهٔ قبل (هم‌طول)</h3>${(() => {
+          const len = Math.max(1, Math.round((+new Date(to) - +new Date(from)) / 86400000) + 1);
+          const pf = addDays(from, -len), pt = addDays(from, -1);
+          const pp = profit(d, pf, pt);
+          return `<p>فروش: ${M(salesOn(d, from, to))} در برابر ${M(salesOn(d, pf, pt))} · سود خالص: ${M(p.net)} در برابر ${M(pp.net)}</p>`;
+        })()}</div></div>`);
+      }
+      if (name === "فروش و هزینه") {
+        const txs = d.txs.filter((t) => !t.reversed && t.date >= from && t.date <= to && ["فروش", "فروش سریع", "مرجوعی فروش", "هزینه", "خرید"].includes(t.type));
+        const rows = [["تاریخ", "نوع", "شرح", "سند", "مبلغ"], ...txs.map((t) => [faDate(t.date), t.type, t.desc, t.journalNo, t.amount])];
+        const byCat = EXPENSE_CATS.map(([c, n]) => [n, lineSum(d, (l) => l.code === c, from, to).bal]).filter((r) => r[1]);
+        return R(rows, `<div class="form">${byCat.length ? table(["دستهٔ هزینه", "مبلغ دوره"], byCat.map((r) => [r[0], fmt(r[1])]), ["جمع هزینه‌های عملیاتی", fmt(byCat.reduce((a, r) => a + r[1], 0))]) : ""}
+        ${table(rows[0], rows.slice(1).map((r) => [r[0], r[1], esc(r[2]), fmt(r[3]), fmt(r[4])]))}</div>`);
+      }
+      if (name === "سود و زیان") {
+        const rev = Object.entries(ACC).filter(([c]) => c[0] === "4").map(([c, n]) => [n, -lineSum(d, (l) => l.code === c, from, to).bal]).filter((r) => r[1]);
+        const exp = Object.entries(ACC).filter(([c]) => c[0] === "5").map(([c, n]) => [n, lineSum(d, (l) => l.code === c, from, to).bal]).filter((r) => r[1]);
+        const rows = [["شرح", "مبلغ"], ...rev, ["جمع درآمد", p.rev], ...exp, ["سود ناخالص", p.gross], ["سود خالص", p.net]];
+        return R(rows, table(["صورت سود و زیان", cur()], [
+          ...rev.map((r) => [r[0], fmt(r[1])]),
+          ["<b>جمع درآمد</b>", `<b>${fmt(p.rev)}</b>`],
+          ...exp.map((r) => [r[0], fmt(-r[1])]),
+          ["<b>سود ناخالص</b>", `<b>${fmt(p.gross)}</b>`]
+        ], ["سود خالص دوره", fmt(p.net)]));
+      }
+      if (name === "موجودی انبار") {
+        const rows = [
+          ["کالا", "دسته", "بارکد", "موجودی", "بهای میانگین", "ارزش", "قیمت فروش", "انقضا"],
+          ...d.products.map((x) => [x.name, x.cat, x.code, stockOf(d, x.id), x.avg || x.buy, stockOf(d, x.id) * (x.avg || x.buy || 0), x.sell, x.expiry ? faDate(x.expiry) : ""])
+        ];
+        return R(rows, table(rows[0], rows.slice(1).map((r) => [esc(r[0]), esc(r[1]), esc(r[2]), fmt(r[3]), fmt(r[4]), fmt(r[5]), fmt(r[6]), r[7]]), ["جمع ارزش انبار", "", "", "", "", fmt(rows.slice(1).reduce((a, r) => a + r[5], 0)), "", ""]));
+      }
+      if (name === "بدهی‌ها و مطالبات") {
+        const rows = [
+          ["طرف حساب", "نوع", "بدهی او به شما", "بدهی شما به او", "سقف اعتبار"],
+          ...d.partners.map((x) => [x.name, x.kind, receivableOf(d, x.id), payableOf(d, x.id), x.limit])
+        ];
+        const due = dueDebts(d);
+        return R(rows, `<div class="form">${table(rows[0], rows.slice(1).map((r) => [esc(r[0]), r[1], fmt(r[2]), fmt(r[3]), r[4] ? fmt(r[4]) : "—"]), ["جمع", "", fmt(receivableOf(d)), fmt(payableOf(d)), ""])}
+        <div class="card"><h3>سررسیدشده‌ها</h3>${due.rows.length ? due.rows.map((r) => `<p>${esc(r.desc)} — ${M(r.amount)} · ${faDate(r.due)}</p>`).join("") : '<p class="muted">بدهی سررسیدشده‌ای نیست.</p>'}</div></div>`);
+      }
+      if (name === "جریان نقدی و پیش‌بینی") {
+        const groups = new Map;
+        for (const j of d.journals) {
+          if (j.date < from || j.date > to)
+            continue;
+          for (const l of j.lines)
+            if (l.code.startsWith("1010")) {
+              const g = groups.get(j.type) ?? { i: 0, o: 0 };
+              g.i += l.debit;
+              g.o += l.credit;
+              groups.set(j.type, g);
+            }
+        }
+        const rows = [["نوع عملیات", "ورود نقد", "خروج نقد"], ...[...groups].map(([k, v]) => [k, v.i, v.o])];
+        const f = cashForecast(d, 90);
+        return R(rows, `<div class="form">${table(rows[0], rows.slice(1).map((r) => [r[0], fmt(r[1]), fmt(r[2])]), ["خالص جریان دوره", fmt(rows.slice(1).reduce((a, r) => a + r[1], 0)), fmt(rows.slice(1).reduce((a, r) => a + r[2], 0))])}
+        <div class="card"><h3>پیش‌بینی نقدینگی سه ماه آینده</h3>
+        <p>امروز ${M(f.now)} · میانگین خالص روزانهٔ ۳۰ روز گذشته ${M(f.dailyNet)} · چک دریافتی پیش‌رو ${M(f.checksIn)} · چک پرداختی ${M(f.checksOut)} · اقساط ${M(f.inst)}</p>
+        <p style="font-size:17px">موجودی پیش‌بینی‌شده در ${faDate(f.end)}: <b class="${f.projected < 0 ? "neg" : "pos"}">${M(f.projected)}</b></p>
+        <p class="muted">این برآورد از روند واقعی ثبت‌شده و تعهدات معلوم است، نه تضمین. مطالبات باز ${M(f.receivables)} و بدهی تأمین‌کنندگان ${M(f.payables)} جدا از آن‌اند.</p></div></div>`);
+      }
+      if (name === "هشدارها و اتوماسیون") {
+        const a = alerts(S, d);
+        const t = today();
+        const mp = profit(d, faMonthStart(t), t);
+        const incomplete = d.txs.filter((x) => !x.reversed && x.meta?.pay === "اعتباری" && !x.due);
+        const rows = [["نوع", "هشدار"], ...a.map((x) => [x.kind, x.text])];
+        return R(rows, `<div class="form">
+        <div class="card"><h3>گزارش روزانه — ${faLong(t)}</h3><p>فروش ${M(salesOn(d, t, t))} · هزینه ${M(expenseOn(d, t, t))} · سود ${M(profit(d, t, t).net)} · نقدی ${M(cashOf(d))}</p>
+        <h3 style="margin-top:10px">گزارش ماه تا امروز</h3><p>فروش ${M(salesOn(d, faMonthStart(t), t))} · سود خالص ${M(mp.net)} · مطالبات ${M(receivableOf(d))} · بدهی ${M(payableOf(d))}</p>
+        <p class="muted">یادآوری‌ها و گزارش‌ها هر بار که برنامه را باز کنید از دادهٔ روز ساخته می‌شوند. هیچ پرداخت یا انتقال خودکاری انجام نمی‌شود.</p></div>
+        ${a.length ? `<div class="list">${a.map((x) => `<div class="item"><span class="pill a">${esc(x.kind)}</span><p>${esc(x.text)}</p></div>`).join("")}</div>` : '<div class="card empty">هشدار فعالی نیست.</div>'}
+        ${incomplete.length ? `<div class="card"><h3>اسناد ناقص</h3>${incomplete.map((x) => `<p>${esc(x.desc)} — سررسید ثبت نشده است (سند ${fmt(x.journalNo)})</p>`).join("")}</div>` : ""}
+        <div class="row"><button class="btn ghost" data-act="go" data-arg="purchases">آماده‌سازی سفارش خرید</button>
+        <button class="btn ghost" data-act="go" data-arg="people|کارکنان و حقوق">آماده‌سازی فیش حقوقی</button></div></div>`);
+      }
+      if (name === "کنترل و ضدتقلب") {
+        const f = fraudChecks(S, d);
+        const rows = [["کنترل", "احتمال", "سند و شرح"], ...f.map((x) => [x.kind, x.chance, x.text])];
+        return R(rows, `<div class="form"><p class="muted">حذف سند در این سیستم وجود ندارد؛ اصلاح فقط با سند برگشتی و سابقه انجام می‌شود و هر سند ثبت‌کننده و زمان دارد. هشدارها مستندند و احتمال خطا کنارشان است.</p>
+        ${f.length ? `<div class="list">${f.map((x) => `<div class="item"><span class="pill ${x.chance === "قطعی" || x.chance === "بالا" ? "r" : "a"}">${esc(x.kind)} · احتمال ${esc(x.chance)}</span><p>${esc(x.text)}</p></div>`).join("")}</div>` : '<div class="card empty">فاکتور تکراری، تراکنش غیرعادی یا مغایرتی در داده‌ها پیدا نشد.</div>'}</div>`);
+      }
+      if (name === "شعب و گزارش تجمیعی") {
+        const real = S.companies.filter((c) => !c.sample);
+        const data = (S.companies.some((c) => c.sample) && !real.some((c) => D(S, c.id).txs.length) ? S.companies : real).map((c) => {
+          const x = D(S, c.id);
+          return [c.name + (c.sample ? " (نمونه)" : ""), c.kind, salesOn(x, from, to), profit(x, from, to).net, cashOf(x), receivableOf(x), payableOf(x)];
+        });
+        const rows = [["شرکت یا شعبه", "نوع", "فروش دوره", "سود دوره", "نقدی", "مطالبات", "بدهی"], ...data];
+        const tot = (i) => data.reduce((a, r) => a + r[i], 0);
+        return R(rows, `<div class="form">${table(rows[0], data.map((r) => [esc(r[0]), r[1], fmt(r[2]), fmt(r[3]), fmt(r[4]), fmt(r[5]), fmt(r[6])]), ["جمع کل مجموعه", "", fmt(tot(2)), fmt(tot(3)), fmt(tot(4)), fmt(tot(5)), fmt(tot(6))])}
+        <p class="muted">دادهٔ هر شرکت و شعبه کاملاً مستقل است؛ از تنظیمات شعبهٔ تازه بسازید و از بالای صفحه بین آن‌ها جابه‌جا شوید. دادهٔ نمونه در جمع واقعی نمی‌آید.</p></div>`);
+      }
+      if (name === "تراز آزمایشی") {
+        const rows = [["کد", "حساب معین", "گروه", "مانده بدهکار", "مانده بستانکار"]];
+        for (const [c, n] of Object.entries(ACC)) {
+          const b = lineSum(d, (l) => l.code === c, "", to).bal;
+          if (Math.abs(b) > 0.004)
+            rows.push([c, n, accKind(c), b > 0 ? b : 0, b < 0 ? -b : 0]);
+        }
+        const dr = rows.slice(1).reduce((a, r) => a + r[3], 0), cr = rows.slice(1).reduce((a, r) => a + r[4], 0);
+        return R(rows, `<div class="form">${table(rows[0], rows.slice(1).map((r) => [r[0], r[1], r[2], r[3] ? fmt(r[3]) : "—", r[4] ? fmt(r[4]) : "—"]), ["", "جمع تراز", "", fmt(dr), fmt(cr)])}
+        <div class="notice ${Math.abs(dr - cr) < 1 ? "ok" : "err"}">${Math.abs(dr - cr) < 1 ? "تراز آزمایشی متوازن است." : `اختلاف تراز ${fmt(dr - cr)} ${cur()} است.`}</div></div>`);
+      }
+      if (name === "ترازنامه") {
+        const A = [["موجودی نقد و بانک", cashOf(d)], ["مطالبات از مشتریان", receivableOf(d)], ["چک‌های دریافتی", codeBal(d, "1040")], ["موجودی کالا", codeBal(d, "1030")], ["ارزش افزودهٔ خرید", codeBal(d, "1050")]];
+        const Li = [["بدهی به تأمین‌کنندگان", payableOf(d)], ["چک‌های پرداختی", -codeBal(d, "2020")], ["مالیات، بیمه و ارزش افزوده", -codeBal(d, "2030")], ["حقوق پرداختنی", -codeBal(d, "2040")], ["تسهیلات و اقساط", -codeBal(d, "2050")]];
+        const E = [["سرمایه", -codeBal(d, "3010")], ["سود انباشته", -codeBal(d, "3020")], ["سود دورهٔ جاری (بسته‌نشده)", profit(d).net]];
+        const ta = A.reduce((a, r) => a + r[1], 0), tl = Li.reduce((a, r) => a + r[1], 0), te = E.reduce((a, r) => a + r[1], 0);
+        const rows = [["شرح", "مبلغ"], ...A, ["جمع دارایی", ta], ...Li, ...E, ["جمع بدهی و سرمایه", tl + te]];
+        return R(rows, `<div class="form">
+        ${table(["دارایی‌ها", cur()], A.map((r) => [r[0], fmt(r[1])]), ["جمع دارایی", fmt(ta)])}
+        ${table(["بدهی‌ها و سرمایه", cur()], [...Li, ...E].map((r) => [r[0], fmt(r[1])]), ["جمع بدهی و سرمایه", fmt(tl + te)])}
+        <div class="notice ${Math.abs(ta - tl - te) < 1 ? "ok" : "err"}">${Math.abs(ta - tl - te) < 1 ? "ترازنامه متوازن است: دارایی = بدهی + سرمایه." : `اختلاف ${fmt(ta - tl - te)} ${cur()} — سند دستی خارج از کدینگ استاندارد را بررسی کنید.`}</div></div>`);
+      }
+      if (name === "دفتر روزنامه") {
+        const js = d.journals.filter((j) => j.date >= from && j.date <= to);
+        const rows = [["سند", "تاریخ", "شرح", "کد", "حساب", "تفصیلی", "بدهکار", "بستانکار", "ثبت‌کننده"]];
+        js.forEach((j) => j.lines.forEach((l) => rows.push([j.no, faDate(j.date), j.desc, l.code, l.name, l.detail, l.debit, l.credit, j.by])));
+        return R(rows, `<div class="list">${[...js].reverse().slice(0, 60).map((j) => `<div class="item">
+        <div class="spread"><b>سند ${fmt(j.no)} — ${esc(j.desc)}</b><span class="muted">${faDate(j.date)} · ${esc(j.by || "")}</span></div>
+        ${journalHtml(d, j.no)}</div>`).join("") || '<div class="card empty">سندی در این بازه نیست.</div>'}</div>`);
+      }
+      if (name === "دفتر کل و معین") {
+        const code = ui.code || "101001";
+        let run = 0;
+        const rows = [["تاریخ", "سند", "شرح", "تفصیلی", "بدهکار", "بستانکار", "مانده"]];
+        for (const j of [...d.journals].sort((a, b) => a.date.localeCompare(b.date) || a.no - b.no))
+          for (const l of j.lines)
+            if (l.code.startsWith(code)) {
+              run = Math.round((run + l.debit - l.credit) * 100) / 100;
+              rows.push([faDate(j.date), j.no, j.desc, l.detail, l.debit, l.credit, run]);
+            }
+        return R(rows, `<div class="form">
+        <form data-form="ledger" class="row"><div style="flex:1">${sel("code", "حساب کل یا معین", [...CHART.map(([c, n]) => [c, `${c} ${n} (کل)`]), ...Object.entries(ACC).map(([c, n]) => [c, `${c} ${n}`])], code)}</div>
+        <button class="btn">نمایش دفتر</button></form>
+        ${table(rows[0], rows.slice(1).map((r) => [r[0], fmt(r[1]), esc(r[2]), esc(r[3]), r[4] ? fmt(r[4]) : "—", r[5] ? fmt(r[5]) : "—", `<b>${fmt(r[6])}</b>`]))}</div>`);
+      }
+      if (name === "کدینگ حساب‌ها") {
+        const rows = [["کد", "حساب", "سطح", "گروه", "مانده"]];
+        for (const [c, n, g] of CHART) {
+          rows.push([c, n, "کل", g, codeBal(d, c)]);
+          for (const [mc, mn] of Object.entries(ACC).filter(([x]) => x.startsWith(c)))
+            rows.push([mc, mn, "معین", g, lineSum(d, (l) => l.code === mc).bal]);
+        }
+        const details = [
+          ...d.accounts.map((a) => [a.name, "تفصیلی صندوق و بانک", cashOf(d, a.id)]),
+          ...d.partners.map((x) => [x.name, "تفصیلی طرف حساب", receivableOf(d, x.id) - payableOf(d, x.id)]),
+          ...d.products.map((x) => [x.name, "تفصیلی کالا", stockOf(d, x.id) * (x.avg || 0)])
+        ];
+        return R(rows, `<div class="form">${table(rows[0], rows.slice(1).map((r) => [r[0], r[1] === r[1] && r[2] === "کل" ? `<b>${r[1]}</b>` : r[1], r[2], r[3], fmt(r[4])]))}
+        <h3>تفصیلی‌ها</h3>${table(["تفصیلی", "نوع", "مانده یا ارزش"], details.map((r) => [esc(r[0]), r[1], fmt(r[2])]))}</div>`);
+      }
+      const rows = [["زمان", "نقش", "عملیات"], ...d.audit.map((a) => [new Intl.DateTimeFormat("fa-IR", { dateStyle: "short", timeStyle: "short" }).format(new Date(a.at)), a.role, a.what])];
+      return R(rows, `<div class="form"><h3>عملیات</h3>${txList(d, d.txs, 60)}
+      <h3>ردپای حسابرسی</h3>${table(rows[0], rows.slice(1, 80).map((r) => [r[0], r[1], esc(r[2])]))}</div>`);
+    }
+    function vReports() {
+      const names = S.settings.mode === "pro" ? [...SIMPLE_REPORTS.slice(0, 6), ...PRO_REPORTS, ...SIMPLE_REPORTS.slice(6)] : SIMPLE_REPORTS;
+      if (ui.tab && names.includes(ui.tab))
+        ui.report = ui.tab;
+      if (!names.includes(ui.report))
+        ui.report = names[0];
+      const rep = buildReport(ui.report);
+      if (ui.printReport)
+        return `<div class="noprint row" style="margin-bottom:12px">
+        <button class="btn ghost" data-act="printOff">برگشت به گزارش‌ها</button>
+        ${adapter.standalone ? '<button class="btn" data-act="printNow">چاپ یا ذخیرهٔ PDF</button>' : '<span class="muted">نمای تمیز چاپ؛ از منوی مرورگر یا گوشی چاپ و PDF بگیرید.</span>'}</div>
+      <div class="printpage"><h1>${esc(rep.name)}</h1>
+      <p class="muted">${esc(S.companies.find((c) => c.id === S.active)?.name ?? "")} · از ${faDate(ui.from)} تا ${faDate(ui.to)} · واحد: ${cur()}</p>
+      <div style="margin-top:14px">${rep.html}</div></div>`;
+      return head("گزارش‌ها", S.settings.mode === "pro" ? "حالت حرفه‌ای: دفاتر قانونی، تراز آزمایشی، ترازنامه و کدینگ هم اینجاست. همه از سندهای واقعی ساخته می‌شوند." : "گزارش‌های ساده و قابل فهم از دادهٔ واقعی. برای دفاتر و تراز، بالای صفحه «حرفه‌ای» را بزنید.") + notice() + `
+      <form data-form="reportPick" class="card form" style="margin:12px 0">
+        ${sel("report", "گزارش", names.map((n) => [n, n]), ui.report)}
+        <div class="f2">${dateInp("from", "از تاریخ", ui.from)}${dateInp("to", "تا تاریخ", ui.to)}</div>
+        <div class="row"><button class="btn">نمایش گزارش</button>
+          <button type="button" class="btn ghost" data-act="period" data-arg="today">امروز</button>
+          <button type="button" class="btn ghost" data-act="period" data-arg="month">این ماه شمسی</button>
+          <button type="button" class="btn ghost" data-act="period" data-arg="all">همهٔ دوره‌ها</button></div>
+      </form>
+      <div class="spread"><h2>${esc(rep.name)}</h2><span class="muted">${faDate(ui.from)} تا ${faDate(ui.to)}</span></div>
+      <div style="margin:11px 0">${rep.html}</div>
+      <div class="row"><button class="btn" data-act="csv">خروجی Excel / CSV</button>
+      <button class="btn ghost" data-act="printOn">نمای چاپ و PDF</button></div>`;
+    }
+    function vAssistant() {
+      const chips = ["امروز چقدر فروش داشتم؟", "سود خالص این ماه چقدر است؟", "کدام مشتری بیشترین بدهی را دارد؟", "هزینه‌های غیرعادی را پیدا کن", "وضعیت نقدینگی سه ماه آینده را پیش‌بینی کن", "کدام کالا سود بیشتری دارد؟", "موجودی انبار چقدر است؟", "گزارش مالی این ماه را آماده کن"];
+      return head("دستیار هوشمند", "به فارسی معمولی بپرسید یا عملیات ثبت کنید. پاسخ‌ها با محاسبهٔ قطعی از سندهای واقعی شماست؛ سند مبنا نشان داده می‌شود و ثبت حساس تأیید می‌خواهد.") + notice() + `
+      <div class="chips" style="margin-top:12px">${chips.map((c) => `<button data-act="askChip" data-arg="${esc(c)}">${c}</button>`).join("")}</div>
+      <div class="chat">${ui.chat.length ? ui.chat.map((m, i) => `
+        <div class="msg ${m.role === "me" ? "me" : "ai"}">${esc(m.text)}
+          ${m.sources?.length ? `<div class="src"><b>سندهای مبنا:</b><br>${m.sources.map(esc).join("<br>")}</div>` : ""}
+          ${m.pending ? `<div class="row" style="margin-top:10px"><button class="btn sm" data-act="confirmPending" data-arg="${i}">تأیید و ثبت</button>
+            <button class="btn plain sm" data-act="cancelPending" data-arg="${i}">لغو</button></div>` : ""}
+        </div>`).join("") : `<div class="msg ai">سلام! من دستیار مالی شما هستم و همهٔ بخش‌های برنامه را می‌شناسم. بپرسید «امروز چقدر فروش داشتم؟» یا بگویید «هزینهٔ اجاره ۵ میلیون تومان ثبت کن». عدد ساختگی نمی‌سازم؛ هر پاسخ از سندهای خودتان است.</div>`}
+      </div>
+      <form data-form="ask" class="askbar">
+        <input name="q" aria-label="پرسش از دستیار هوشمند" placeholder="به فارسی بپرسید یا عملیات بگویید…" autocomplete="off">
+        <button class="btn" aria-label="فرستادن پرسش" style="flex:0 0 auto">${icon("send")}</button>
+      </form>`;
+    }
+    function vSettings() {
+      const d = D(S);
+      const st = S.settings;
+      const sample = S.companies.find((c) => c.sample);
+      return head("تنظیمات", "شرکت‌ها و شعب، نقش و حالت، مالیات و بیمه، پشتیبان‌گیری و بازیابی.") + notice() + `
+    <div class="form" style="margin-top:12px">
+      <div class="cols">
+        <form data-form="settings" class="card form"><h3>عمومی و قوانین قابل تنظیم</h3>
+          <div class="f2">${sel("mode", "حالت استفاده", [["simple", "ساده"], ["pro", "حرفه‌ای"]], st.mode)}
+          ${sel("role", "نقش کاربر", ["مدیر", "حسابدار", "فروشنده", "مشاهده‌گر"].map((r) => [r, r]), st.role)}</div>
+          <div class="f2">${sel("currency", "واحد پول", [["تومان", "تومان"], ["ریال", "ریال"]], st.currency)}
+          ${inp("vat", "ارزش افزودهٔ پیش‌فرض (٪)", { num: true, value: st.vat })}</div>
+          <div class="f2">${inp("ins", "بیمهٔ سهم کارمند (٪)", { num: true, value: st.ins })}
+          ${inp("tax", "مالیات حقوق (٪)", { num: true, value: st.tax })}</div>
+          <p class="muted">تقویم نمایشی شمسی است. نرخ‌های مالیاتی و بیمه‌ای را طبق قانون روز خودتان تنظیم کنید؛ برنامه نرخ قانونی جعل نمی‌کند. نقش‌ها در حد همین محیط‌اند: مشاهده‌گر چیزی ثبت نمی‌کند، فروشنده فقط فروش و دریافت، برگشت سند با مدیر یا حسابدار و بستن دوره فقط با مدیر است.</p>
+          <button class="btn full">ذخیرهٔ تنظیمات</button></form>
+        <div class="form">
+          <div class="card"><h3>شرکت‌ها و شعب</h3>
+            <div class="list" style="margin-top:9px">${S.companies.map((c) => `<div class="item spread">
+              <span><b>${esc(c.name)}</b> <span class="pill">${esc(c.kind)}</span>${c.sample ? ' <span class="pill a">داده نمونه</span>' : ""}</span>
+              ${c.id === S.active ? '<span class="pill g">فعال</span>' : `<button class="btn ghost sm" data-act="switchCompany" data-arg="${c.id}">رفتن به این واحد</button>`}
+            </div>`).join("")}</div>
+            <form data-form="company" class="form" style="margin-top:11px">
+              <div class="f2">${inp("name", "نام شرکت یا شعبهٔ تازه", { required: true })}
+              ${sel("kind", "نوع", [["شرکت", "شرکت"], ["شعبه", "شعبه"], ["فروشگاه", "فروشگاه"]])}</div>
+              <button class="btn">ساخت واحد مستقل</button></form>
+            <form data-form="rename" class="form" style="margin-top:11px">
+              ${inp("name", "نام واحد فعال", { value: S.companies.find((c) => c.id === S.active)?.name ?? "" })}
+              <button class="btn ghost">تغییر نام</button></form>
+          </div>
+        </div>
+      </div>
+      <div class="cols">
+        <div class="card form"><h3>پشتیبان‌گیری و بازیابی</h3>
+          <p class="muted">کل دادهٔ همهٔ شرکت‌ها و شعب در یک فایل JSON. ${adapter.standalone ? "دادهٔ این فایل آفلاین در مرورگر همین دستگاه ذخیره می‌شود؛ پشتیبان را جای امنی نگه دارید." : "داده روی سرور ذخیره می‌شود و نسخهٔ محلی هم برای قطعی ارتباط نگه داشته می‌شود."}</p>
+          <button class="btn" data-act="backup">دانلود فایل پشتیبان</button>
+          <label>بازیابی از فایل پشتیبان (جایگزین دادهٔ فعلی می‌شود)</label>
+          <input type="file" accept="application/json,.json" data-file="restore" aria-label="فایل پشتیبان برای بازیابی">
+          ${sample ? '<button class="btn danger" data-act="deleteSample">حذف کامل داده نمونه</button>' : '<button class="btn ghost" data-act="sample">بارگذاری داده نمونه (با برچسب روشن)</button>'}
+        </div>
+        <div class="form">
+          ${st.mode === "pro" ? `<form data-form="closePeriod" class="card form"><h3>بستن دورهٔ مالی</h3>
+            <p class="muted">درآمد و هزینه تا این تاریخ به سود انباشته منتقل می‌شود و دیگر سندی با تاریخ قبل از آن ثبت نمی‌شود.${d.closedThrough ? ` دوره تا ${faDate(d.closedThrough)} بسته است.` : ""}</p>
+            ${dateInp("date", "بستن تا تاریخ")}<button class="btn">بستن دوره با سند بستن</button></form>` : ""}
+          <div class="card"><h3>وابستگی‌های خارجی، شفاف</h3>
+            <p class="muted">سامانهٔ مؤدیان و صورتحساب الکترونیکی، اتصال بانکی و POS و ارسال پیامک به API و مجوز رسمی هر کسب‌وکار نیاز دارند و در این نسخه جعل نشده‌اند؛ ساختار کدینگ و فاکتور برای اتصال آماده است. خواندن عکس سند در نسخهٔ وب فعال است و در فایل آفلاین ورود دستی سریع دارد. احراز هویت چندکاربرهٔ سازمانی و همگام‌سازی هم‌زمان چند دستگاه به سرور اختصاصی نیاز دارد؛ نقش‌ها و ردپای حسابرسی در همین محیط کار می‌کنند.</p></div>
+        </div>
+      </div>
+    </div>`;
+    }
+    const VIEWS = { home: vHome, record: vRecord, sales: vSales, purchases: vPurchases, stock: vStock, people: vPeople, money: vMoney, reports: vReports, assistant: vAssistant, settings: vSettings };
+    function render() {
+      const nav = [["home", "خانه", "home"], ["record", "ثبت عملیات", "plus"], ["assistant", "دستیار", "ai"], ["reports", "گزارش‌ها", "chart"]];
+      root.innerHTML = `
+    <header class="top"><div class="topin">
+      <select data-change="company" aria-label="شرکت یا شعبهٔ فعال">
+        ${S.companies.map((c) => `<option value="${c.id}" ${c.id === S.active ? "selected" : ""}>${esc(c.name)}</option>`).join("")}
+      </select>
+      <nav class="navlinks">${nav.map(([v, l]) => `<button data-act="go" data-arg="${v}" class="${ui.view === v ? "on" : ""}">${l}</button>`).join("")}</nav>
+      <div class="mode" role="group" aria-label="حالت ساده یا حرفه‌ای">
+        <button data-act="mode" data-arg="simple" class="${S.settings.mode === "simple" ? "on" : ""}">ساده</button>
+        <button data-act="mode" data-arg="pro" class="${S.settings.mode === "pro" ? "on" : ""}">حرفه‌ای</button>
+      </div>
+      <button class="iconbtn" data-act="go" data-arg="settings" aria-label="تنظیمات">${icon("gear")}</button>
+    </div></header>
+    <main class="wrap">${(VIEWS[ui.view] ?? vHome)()}
+      <p class="muted noprint" style="margin-top:26px;text-align:center"><span data-saved>${esc(ui.saved)}</span>${ui.saved ? " · " : ""}نقش: ${esc(S.settings.role)}</p>
+    </main>
+    <nav class="bnav">${nav.map(([v, l, ic]) => `<button data-act="go" data-arg="${v}" class="${ui.view === v ? "on" : ""}">${icon(ic ?? "")}${l}</button>`).join("")}</nav>`;
+    }
+    const download = (name, text, type = "text/plain;charset=utf-8") => {
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(new Blob([text], { type }));
+      a.download = name;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+    };
+    const ask = (q) => {
+      if (!q.trim())
+        return;
+      ui.chat.push({ role: "me", text: q.trim() });
+      try {
+        ui.chat.push({ role: "ai", ...assistant(S, q) });
+      } catch (e) {
+        ui.chat.push({ role: "ai", text: e?.message ?? "خطایی پیش آمد." });
+      }
+    };
+    root.addEventListener("click", async (ev) => {
+      const el = ev.target.closest("[data-act]");
+      if (!el)
+        return;
+      const act = el.dataset.act;
+      const arg = el.dataset.arg ?? "";
+      const d = D(S);
+      try {
+        if (act === "go") {
+          const [v, tab] = arg.split("|");
+          go(v, tab ?? "");
+          return;
+        }
+        if (act === "tab") {
+          ui.tab = arg;
+          ui.notice = null;
+          ui.partnerId = "";
+          render();
+          return;
+        }
+        if (act === "mode") {
+          S.settings.mode = arg;
+          save();
+          render();
+          return;
+        }
+        if (act === "sample") {
+          addSample(S);
+          save();
+          go("home");
+          return;
+        }
+        if (act === "deleteSample") {
+          const c = S.companies.find((x) => x.sample);
+          if (c) {
+            delete S.data[c.id];
+            S.companies = S.companies.filter((x) => x.id !== c.id);
+            S.active = S.companies[0].id;
+          }
+          save();
+          ok("دادهٔ نمونه کامل حذف شد.");
+          render();
+          return;
+        }
+        if (act === "switchCompany") {
+          S.active = arg;
+          save();
+          go("home");
+          return;
+        }
+        if (act === "partner") {
+          ui.partnerId = arg;
+          render();
+          return;
+        }
+        if (act === "showJournal") {
+          ui.journalNo = ui.journalNo === +arg ? null : +arg;
+          render();
+          return;
+        }
+        if (act === "reverse") {
+          if (ui.confirmReverse !== arg) {
+            ui.confirmReverse = arg;
+            ui.notice = { kind: "amber", text: "برگشت سند حذف نیست: سند برگشتی تازه‌ای با سابقه ثبت می‌شود و موجودی انبار هم برمی‌گردد. برای انجام، همان دکمه را دوباره بزنید." };
+            render();
+            return;
+          }
+          const j = Ops.reverseTx(S, arg, today());
+          ui.confirmReverse = "";
+          save();
+          ok(`سند برگشتی ${fmt(j.no)} ثبت شد.`);
+          render();
+          return;
+        }
+        if (act === "addItem") {
+          syncDraft(arg);
+          draft(arg).items.push({ pid: "", qty: 1, price: 0 });
+          render();
+          return;
+        }
+        if (act === "delItem") {
+          const [k, i] = arg.split("|");
+          syncDraft(k);
+          draft(k).items.splice(+i, 1);
+          render();
+          return;
+        }
+        if (act === "barcode") {
+          const code = root.querySelector(`[data-barcode="${arg}"]`)?.value.trim();
+          const p = d.products.find((x) => x.code && x.code === code);
+          if (!p)
+            throw new Error("کالایی با این بارکد پیدا نشد.");
+          syncDraft(arg);
+          const items = draft(arg).items.filter((i) => i.pid);
+          const found = items.find((i) => i.pid === p.id);
+          if (found)
+            found.qty += 1;
+          else
+            items.push({ pid: p.id, qty: 1, price: arg.includes("urchase") ? p.buy : p.sell });
+          draft(arg).items = items;
+          ok(`«${p.name}» به فاکتور اضافه شد.`);
+          render();
+          return;
+        }
+        if (act === "checkSettle") {
+          const [id, action] = arg.split("|");
+          const tx = Ops.settleCheck(S, { checkId: id, action, date: today(), accountId: d.accounts.find((a) => a.kind === "بانک")?.id ?? "a1" });
+          save();
+          ok(`${tx.desc} — سند ${fmt(tx.journalNo)} ثبت شد.`);
+          render();
+          return;
+        }
+        if (act === "payInst") {
+          const [id, n] = arg.split("|");
+          const tx = Ops.payInstallment(S, { loanId: id, n: +n, date: today(), accountId: d.accounts.find((a) => a.kind === "بانک")?.id ?? "a1" });
+          save();
+          ok(`قسط پرداخت و سند ${fmt(tx.journalNo)} ثبت شد.`);
+          render();
+          return;
+        }
+        if (act === "askChip") {
+          ui.view = "assistant";
+          ui.tab = "";
+          ask(arg);
+          render();
+          window.scrollTo(0, document.body.scrollHeight);
+          return;
+        }
+        if (act === "confirmPending") {
+          const m = ui.chat[+arg];
+          if (!m?.pending)
+            return;
+          const tx = Ops[m.pending.op](S, m.pending.args);
+          m.pending = null;
+          save();
+          ui.chat.push({ role: "ai", text: `ثبت شد: ${tx.desc} — سند حسابداری متوازن ${fmt(tx.journalNo)}. موجودی نقدی حالا ${fmt(cashOf(D(S)))} ${cur()} است.` });
+          render();
+          return;
+        }
+        if (act === "cancelPending") {
+          ui.chat[+arg].pending = null;
+          ui.chat.push({ role: "ai", text: "لغو شد و چیزی ثبت نشد." });
+          render();
+          return;
+        }
+        if (act === "period") {
+          if (arg === "today") {
+            ui.from = today();
+            ui.to = today();
+          } else if (arg === "month") {
+            ui.from = faMonthStart(today());
+            ui.to = today();
+          } else {
+            ui.from = d.journals.length ? [...d.journals].sort((a, b) => a.date.localeCompare(b.date))[0].date : today();
+            ui.to = today();
+          }
+          render();
+          return;
+        }
+        if (act === "csv") {
+          const rep = buildReport(ui.report);
+          const csv = "\uFEFF" + rep.rows.map((r) => r.map((c) => `"${String(c ?? "").replace(/"/g, '""')}"`).join(",")).join(`\r
+`);
+          download(`${rep.name}.csv`, csv, "text/csv;charset=utf-8");
+          return;
+        }
+        if (act === "printOn") {
+          ui.printReport = true;
+          render();
+          window.scrollTo(0, 0);
+          return;
+        }
+        if (act === "printOff") {
+          ui.printReport = false;
+          render();
+          return;
+        }
+        if (act === "printNow") {
+          window.print();
+          return;
+        }
+        if (act === "backup") {
+          download(`ai-business-os-backup-${today()}.json`, JSON.stringify(S, null, 1), "application/json");
+          ok("فایل پشتیبان ساخته شد.");
+          render();
+          return;
+        }
+        if (act === "extractDoc" && adapter.extract && ui.doc?.image) {
+          ui.docBusy = true;
+          render();
+          try {
+            ui.doc.found = await adapter.extract(ui.doc.image);
+            ok("سند خوانده شد؛ قبل از ثبت مقادیر را بررسی کنید.");
+          } catch {
+            ui.notice = { kind: "err", text: "خواندن خودکار سند ممکن نشد؛ اطلاعات را در فرم سریع وارد کنید. چیزی حدس زده نشد." };
+          }
+          ui.docBusy = false;
+          render();
+          return;
+        }
+      } catch (e) {
+        err(e);
+        render();
+        window.scrollTo(0, 0);
+      }
+    });
+    root.addEventListener("change", async (ev) => {
+      const el = ev.target;
+      try {
+        if (el.dataset.change === "company") {
+          S.active = el.value;
+          save();
+          go("home");
+          return;
+        }
+        if (el.dataset.change === "item") {
+          const kind = el.dataset.kind;
+          const d = D(S);
+          const row = el.closest("[data-row]");
+          const p = d.products.find((x) => x.id === el.value);
+          const price = row?.querySelector("[data-f=price]");
+          if (p && price)
+            price.value = String(kind.includes("urchase") ? p.buy : p.sell);
+          return;
+        }
+        if (el.dataset.file === "doc" && el.files?.[0]) {
+          const f = el.files[0];
+          ui.doc = { name: f.name, kind: f.type === "application/pdf" ? "PDF" : "عکس سند", url: f.type.startsWith("image/") ? URL.createObjectURL(f) : "", found: null, image: null };
+          if (f.type === "image/jpeg" || f.type === "image/png") {
+            const buf = new Uint8Array(await f.arrayBuffer());
+            let bin = "";
+            for (let i = 0;i < buf.length; i += 8192)
+              bin += String.fromCharCode(...buf.subarray(i, i + 8192));
+            ui.doc.image = { dataBase64: btoa(bin), mimeType: f.type };
+          }
+          render();
+          return;
+        }
+        if (el.dataset.file === "restore" && el.files?.[0]) {
+          const parsed = JSON.parse(await el.files[0].text());
+          if (!parsed?.companies?.length || !parsed?.data || !parsed?.settings)
+            throw new Error("این فایل پشتیبان AI BUSINESS OS نیست.");
+          S = parsed;
+          save();
+          ok("پشتیبان بازیابی شد؛ همهٔ شرکت‌ها و سندها برگشتند.");
+          render();
+          return;
+        }
+      } catch (e) {
+        err(e);
+        render();
+      }
+    });
+    const NUM_FIELDS = ["amount", "discount", "vatRate", "qty", "counted", "buy", "sell", "min", "opening", "limit", "base", "overtime", "bonus", "commission", "advance", "loanCut", "absence", "deductions", "interest", "count", "vat", "ins", "tax", "statement", "salesChange", "expChange"];
+    root.addEventListener("submit", (ev) => {
+      const form = ev.target;
+      const kind = form.dataset.form;
+      if (!kind)
+        return;
+      ev.preventDefault();
+      const f = Object.fromEntries(new FormData(form).entries());
+      NUM_FIELDS.forEach((k) => {
+        if (k in f)
+          f[k] = num(f[k]);
+      });
+      const d = D(S);
+      try {
+        const done = (tx, extra = "") => {
+          save();
+          ok(`ثبت شد: ${tx.desc ?? ""} — سند حسابداری متوازن ${fmt(tx.journalNo)}.${extra}`);
+          render();
+          window.scrollTo(0, 0);
+        };
+        if (["expense", "income", "quickSale", "receipt", "payment", "capital", "transfer", "waste", "stockCount", "cashCount", "checkIn", "checkOut", "loan", "payPayroll"].includes(kind)) {
+          done(Ops[kind](S, f));
+          return;
+        }
+        if (["sale", "purchase", "returnSale", "returnPurchase"].includes(kind)) {
+          f.items = syncDraft(kind);
+          const tx = Ops[kind](S, f);
+          ui.drafts[kind] = { items: [{ pid: "", qty: 1, price: 0 }] };
+          done(tx, ` موجودی نقدی: ${fmt(cashOf(d))} ${cur()}.`);
+          return;
+        }
+        if (kind === "manual") {
+          f.rows = [0, 1, 2, 3].map((i) => ({ code: f[`code${i}`], debit: num(f[`debit${i}`]), credit: num(f[`credit${i}`]) }));
+          done(Ops.manual(S, f));
+          return;
+        }
+        if (kind === "payroll") {
+          const p = Ops.payroll(S, f);
+          save();
+          ok(`فیش صادر شد: خالص پرداختی ${fmt(p.net)} ${cur()} (بیمه ${fmt(p.ins)}، مالیات ${fmt(p.tax)}) — سند ${fmt(p.journalNo)}. در «فیش‌های حقوقی» پرداختش کنید.`);
+          ui.tab = "فیش‌های حقوقی";
+          render();
+          window.scrollTo(0, 0);
+          return;
+        }
+        if (kind === "product") {
+          if (!canDo(S, "خرید"))
+            throw new Error(`نقش «${S.settings.role}» اجازهٔ ساخت کالا ندارد.`);
+          const p = { id: uid(), name: f.name, cat: f.cat, code: String(f.code || ""), unit: f.unit || "عدد", min: f.min, buy: f.buy, sell: f.sell, avg: f.buy, expiry: f.expiry || "" };
+          d.products.push(p);
+          if (f.opening > 0) {
+            if (!(f.buy > 0)) {
+              d.products.pop();
+              throw new Error("برای موجودی اولیه، قیمت خرید کالا را هم وارد کنید تا سند انبار درست باشد.");
+            }
+            const val = Math.round(f.opening * f.buy * 100) / 100;
+            const j = postJournal(S, d, {
+              date: today(),
+              type: "موجودی اولیهٔ انبار",
+              desc: `موجودی اولیهٔ ${p.name} (${fmt(f.opening)} ${p.unit})`,
+              lines: [L("103001", val, 0, p.name, p.id), L("301001", 0, val)]
+            });
+            d.txs.push({ id: uid(), no: ++d.seq.tx, type: "موجودی اولیهٔ انبار", date: today(), desc: j.desc, amount: val, journalNo: j.no, partnerId: "", accountId: "", items: [], stockEffects: [{ pid: p.id, wid: f.warehouseId, delta: f.opening }], due: "", category: "", invoiceNo: null, reversed: false, meta: {} });
+            moveStock(d, p.id, f.warehouseId, f.opening);
+          }
+          audit(d, S, `ساخت کالا: ${p.name}`);
+          save();
+          ok(`کالای «${p.name}» ساخته شد.`);
+          ui.tab = "کالاها";
+          render();
+          return;
+        }
+        if (kind === "productEdit") {
+          const p = d.products.find((x) => x.id === f.id);
+          if (p) {
+            p.sell = f.sell;
+            p.min = f.min;
+            p.code = String(f.code || "");
+            p.expiry = f.expiry || "";
+          }
+          save();
+          ok("کالا ویرایش شد.");
+          render();
+          return;
+        }
+        if (kind === "warehouse") {
+          d.warehouses.push({ id: uid(), name: f.name });
+          save();
+          ok(`انبار «${f.name}» ساخته شد.`);
+          render();
+          return;
+        }
+        if (kind === "stockTransfer") {
+          if (f.fromId === f.toId)
+            throw new Error("انبار مبدأ و مقصد یکی است.");
+          if (stockOf(d, f.pid, f.fromId) < f.qty)
+            throw new Error("موجودی انبار مبدأ کافی نیست.");
+          moveStock(d, f.pid, f.fromId, -f.qty);
+          moveStock(d, f.pid, f.toId, f.qty);
+          audit(d, S, `انتقال ${fmt(f.qty)} ${productName(d, f.pid)} بین انبارها`);
+          save();
+          ok("انتقال انبار ثبت شد؛ چون حساب موجودی کالا یکی است سند مالی تازه‌ای لازم نیست.");
+          render();
+          return;
+        }
+        if (kind === "partner") {
+          d.partners.push({ id: uid(), name: f.name, kind: f.kind, phone: f.phone, limit: f.limit, note: f.note });
+          audit(d, S, `ساخت پرونده: ${f.name}`);
+          save();
+          ok(`پروندهٔ «${f.name}» ساخته شد.`);
+          ui.tab = "پرونده‌ها";
+          render();
+          return;
+        }
+        if (kind === "employee") {
+          d.employees.push({ id: uid(), name: f.name, role: f.role, base: f.base, phone: f.phone });
+          save();
+          ok(`کارمند «${f.name}» ساخته شد.`);
+          render();
+          return;
+        }
+        if (kind === "account") {
+          d.accounts.push({ id: uid(), name: f.name, kind: f.kind, number: f.number });
+          save();
+          ok(`حساب «${f.name}» ساخته شد.`);
+          render();
+          return;
+        }
+        if (kind === "budget") {
+          const b = d.budgets.find((x) => x.category === f.category);
+          if (b)
+            b.amount = f.amount;
+          else
+            d.budgets.push({ id: uid(), category: f.category, amount: f.amount });
+          save();
+          ok("بودجهٔ ماهانه ثبت شد.");
+          render();
+          return;
+        }
+        if (kind === "scenario") {
+          const p = profit(d, faMonthStart(today()), today());
+          const rev = p.rev * (1 + f.salesChange / 100);
+          const cogs = p.rev > 0 ? p.cogs * (rev / p.rev) : p.cogs;
+          const exp = p.exp * (1 + f.expChange / 100);
+          ui.scenario = `اگر فروش این ماه ${fmt(f.salesChange)}٪ و هزینه‌ها ${fmt(f.expChange)}٪ تغییر کند (با همان نسبت بهای تمام‌شده): فروش ${fmt(rev)}، سود خالص ${fmt(rev - cogs - exp)} ${cur()} می‌شود؛ سود واقعی فعلی ${fmt(p.net)} ${cur()} است.`;
+          render();
+          return;
+        }
+        if (kind === "recon") {
+          const book = cashOf(d, f.accountId);
+          ui.recon = {
+            book,
+            statement: f.statement,
+            diff: Math.round((f.statement - book) * 100) / 100,
+            outOpen: d.checks.filter((c) => c.kind === "پرداختی" && c.status === "در جریان").reduce((a, c) => a + c.amount, 0),
+            inOpen: d.checks.filter((c) => c.kind === "دریافتی" && c.status === "در جریان").reduce((a, c) => a + c.amount, 0)
+          };
+          render();
+          return;
+        }
+        if (kind === "docExpense") {
+          const tx = Ops.expense(S, { ...f, desc: [f.seller, f.desc].filter(Boolean).join(" — ") || "سند بارگذاری‌شده" });
+          d.docs.unshift({ name: ui.doc?.name ?? "ورود دستی سند", date: f.date, journalNo: tx.journalNo });
+          ui.doc = null;
+          done(tx);
+          return;
+        }
+        if (kind === "ask") {
+          ask(String(f.q ?? ""));
+          render();
+          window.scrollTo(0, document.body.scrollHeight);
+          return;
+        }
+        if (kind === "reportPick") {
+          ui.report = f.report;
+          ui.tab = "";
+          ui.from = f.from || ui.from;
+          ui.to = f.to || ui.to;
+          render();
+          return;
+        }
+        if (kind === "ledger") {
+          ui.code = f.code;
+          render();
+          return;
+        }
+        if (kind === "settings") {
+          Object.assign(S.settings, { mode: f.mode, role: f.role, currency: f.currency, vat: f.vat, ins: f.ins, tax: f.tax });
+          save();
+          ok("تنظیمات ذخیره شد.");
+          render();
+          return;
+        }
+        if (kind === "company") {
+          const id = "c-" + uid();
+          S.companies.push({ id, name: f.name, kind: f.kind });
+          S.data[id] = emptyData();
+          S.active = id;
+          save();
+          go("home");
+          return;
+        }
+        if (kind === "rename") {
+          const c = S.companies.find((x) => x.id === S.active);
+          if (c && f.name)
+            c.name = f.name;
+          save();
+          ok("نام واحد تغییر کرد.");
+          render();
+          return;
+        }
+        if (kind === "closePeriod") {
+          const j = Ops.closePeriod(S, f.date);
+          save();
+          ok(`دوره بسته شد — سند بستن ${fmt(j.no)}.`);
+          render();
+          return;
+        }
+      } catch (e) {
+        err(e);
+        render();
+        window.scrollTo(0, 0);
+      }
+    });
+    root.innerHTML = '<div class="wrap"><div class="card empty">در حال باز کردن دفترها…</div></div>';
+    (async () => {
+      try {
+        const raw = await adapter.load();
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (parsed?.companies?.length && parsed?.data)
+            S = parsed;
+        }
+      } catch {}
+      try {
+        const params = new URLSearchParams(location.search);
+        if (adapter.standalone && params.get("demo") === "1") {
+          addSample(S);
+          save();
+          ask("امروز چقدر فروش داشتم؟");
+          ask("کدام مشتری بیشترین بدهی را دارد؟");
+          ask("وضعیت نقدینگی سه ماه آینده را پیش‌بینی کن");
+        }
+        const h = location.hash.replace("#", "");
+        if (VIEWS[h])
+          ui.view = h;
+        if (params.get("report")) {
+          ui.view = "reports";
+          ui.report = params.get("report");
+          if (params.get("pro") === "1")
+            S.settings.mode = "pro";
+        }
+      } catch {}
+      render();
+    })();
+  }
+
+  // ../../../../../tmp/bos-standalone.ts
+  var KEY = "ai-business-os-ledger-v1";
+  mount(document.getElementById("app"), {
+    standalone: true,
+    load: async () => {
+      try {
+        return localStorage.getItem(KEY);
+      } catch {
+        return null;
+      }
+    },
+    save: async (json) => {
+      localStorage.setItem(KEY, json);
+    }
+  });
+})();
+
+</script>
+</body>
+</html>
